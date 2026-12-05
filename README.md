@@ -1,2 +1,94 @@
 # Elevator-Scheduler
-2026-2 CSED331 PBL2
+
+2026-2 CSED331 Algorithm PBL2, Team 1
+
+## Project overview
+
+Design an elevator scheduling algorithm for the POSTECH Library that can adjust its performance objectives based on usage patterns.
+
+## Problem setting
+
+The current problem formulation assumes that the library elevators operate using the SCAN algorithm. Since SCAN may be inefficient under different demand conditions, we explore operating and dispatching methods that are better suited to each situation.
+
+> The assumption that the library uses SCAN is based on our inference.
+
+## Research goals
+
+- Propose an elevator scheduling algorithm applicable to the POSTECH Library.
+- Compare the existing approach, an RL-based approach, and our proposed algorithm using the same system configuration and request data.
+- Consider different objectives for different situations, such as reducing waiting time or energy consumption.
+
+## Scenarios
+
+| Scenario | Key characteristics | Primary objective | Initial idea |
+| --- | --- | --- | --- |
+| Exam period | High student usage and potentially irregular call patterns | Time efficiency and shorter waiting times | Scheduling that responds to congested requests |
+| Non-exam period | Relatively routine demand | Energy savings | Scheduling that reduces unnecessary travel |
+| Event days, such as high school student visits | Movement patterns may vary depending on the event | Predictable and efficient operation | Consider using the LOOK algorithm to serve requests in one direction |
+| Other situations | Requires further investigation | Depends on the situation | Define later |
+
+## Algorithm design and comparison plan
+
+- **Existing approach:** SCAN, assumed to be the library's current operating method
+- **Comparison approach:** RL-based algorithm
+- **Proposed approach:** our team's own algorithm
+- **Predictive parking:** choose where elevators wait based on anticipated demand when requests are sparse or elevators are idle.
+- Keep experimental conditions (number of elevators, number of floors, capacity, request data) the same across comparisons.
+- Scenario-specific performance scores and detailed evaluation metrics will be defined later.
+
+### Algorithms and owners
+
+| Algorithm | Owner | File |
+| --- | --- | --- |
+| Our Algorithm: free-route cost-based insertion | Namjoong | [Algorithms/free_route_insertion.py](Algorithms/free_route_insertion.py) |
+| Our Algorithm 2 | Junho | TBD |
+| LOOK | Aditi | TBD |
+| FIFO | Chansol | TBD |
+| SCAN | Jooyeong | TBD |
+
+## Input format
+
+Each request is `Rᵢ = (tᵢ, sᵢ, dᵢ, nᵢ)`:
+
+- `tᵢ`: call occurrence time
+- `sᵢ`: departure floor
+- `dᵢ`: destination floor
+- `nᵢ`: number of people waiting for the request
+
+## Initial system conditions
+
+- Two elevators
+- Each floor has separate up and down call buttons
+- 100 floors in the initial simulation
+- The elevators are adjacent; the distance between them is not considered
+- Requests that exceed the maximum capacity are excluded from the input
+
+These are initial assumptions and may change as needed.
+
+## Items to decide
+
+- The number of floors and elevator configuration to use when comparing against actual library conditions
+- Scenario-specific optimization objectives and performance scoring functions
+- Evaluation metrics for measuring waiting time, travel time, and energy savings
+- Demand patterns for each event and the prediction method for predictive parking
+- The RL algorithm and its training and evaluation conditions
+- Whether to assume the destination floor `dᵢ` is known when a call is placed
+
+## Repository layout
+
+```
+Elevator-Scheduler/
+├── README.md          this file
+├── Algorithms/        one file per scheduling algorithm (see Algorithms/README.md)
+├── RL/                reinforcement-learning training, evaluation and weight tuning (see RL/README.md)
+└── Visualization/     tools for visualizing simulations and comparing results (see Visualization/README.md)
+```
+
+- **Algorithms/**: only the decision logic. Each file takes the current state and returns the stop plan of every elevator, through the shared interface described in [Algorithms/README.md](Algorithms/README.md). No simulator, request generator, or metrics code goes here.
+- **RL/**: training and evaluation of the RL-based comparison algorithm, and tuning of our algorithm's weights against it. See [RL/README.md](RL/README.md).
+- **Visualization/**: code that shows how elevators move and compares the algorithms' results. See [Visualization/README.md](Visualization/README.md).
+
+## References
+
+- Elevator Scheduling Algorithms: FCFS, SSTF, SCAN and LOOK
+- The Elevator Problem
