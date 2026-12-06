@@ -1,6 +1,7 @@
 # Testing
 
-Tests for the algorithms in [Algorithms/](../Algorithms/). The algorithm files contain only the algorithm; every test lives here.
+Tests for the simulator and the algorithms in [Algorithms/](../Algorithms/). The algorithm files contain only the
+algorithm; every test lives here.
 
 ## Run
 
@@ -19,43 +20,27 @@ the tests above; without pytest, unittest discovery skips them.
 
 | File | Purpose |
 | --- | --- |
-| `contract.py` | Finds every `Algorithms/*.py` that defines `plan` (`load_algorithms`), and checks an output against the rules of [Algorithms/README.md](../Algorithms/README.md) (`check_output`) |
-| `scenarios.py` | Standard input scenarios (`standard_scenarios`), each in both destination-known and destination-unknown mode |
-| `test_contract.py` | Common tests, run on every algorithm and every scenario |
-| `test_checker.py` | Tests of the checker itself: deliberately broken outputs must be reported |
+| `test_algorithms.py` | Common tests run on every algorithm, plus tests specific to free_route_insertion and look_early_reversal (unittest) |
 | `test_sim.py` | Simulator, plans, capacity, route timing, grader and FIFO (pytest) |
-| `test_sim_bridge.py` | The `plan(obs)` algorithms running on the simulator through `elevsim/obs_bridge.py`: everyone is delivered, every output follows the rules, and `obs` is built correctly |
-| `test_<algorithm>.py` | Tests specific to one algorithm (its own numbers and behaviour) |
 
 ## Common tests (every algorithm)
 
-A new algorithm file is picked up automatically as soon as it defines `plan(obs, params)`. On every scenario it must:
+Every `elevsim.Algorithm` subclass defined in an `Algorithms/*.py` file is picked up automatically. On every standard
+scenario it must:
 
-- **Follow the rules:** return an output that satisfies [Algorithms/README.md](../Algorithms/README.md):
-  - the required keys are present;
-  - locked entries are kept first and unchanged;
-  - every on-board request has its `D`;
-  - each request has at most one `P` and one `D`, with `P` before `D`, in one elevator;
-  - capacity is never exceeded;
-  - every waiting request is either assigned or unassigned.
-- **Leave out groups that can never fit:** a group larger than the capacity is in `unassigned`.
-- **Be deterministic:** the same input gives the same output.
-- **Be stateless:** an unrelated call in between does not change the output.
-- **Leave the input alone:** `obs` is not modified.
+- **Finish without an error** and **deliver everyone**.
+- **Be deterministic:** two runs on the same scenario give the same stops.
 
-Scenarios covered:
-- an empty building
-- a single call
-- many calls
-- plans from an earlier call
-- passengers on board without a plan
-- a locked pickup
-- a locked drop-off of a passenger who has already left
-- tight capacity
-- an oversize group
-- a moving car
-- idle cars with call history
+Standard scenarios (`standard_scenarios()` in `test_algorithms.py`):
+
+- the worked example ([Scenarios/example.json](../Scenarios/example.json));
+- four traffic patterns (uniform, up peak, down peak, lunch), each with unlimited capacity and with capacity 3;
+- three cars with slow floors and doors;
+- 100 floors with capacity 10.
 
 ## Adding tests for an algorithm
 
-Create `Testing/test_<file name>.py`. Load the algorithm with `contract.load_algorithm("<file name>")` and write `unittest` tests for its own behaviour. See [test_free_route_insertion.py](test_free_route_insertion.py) for an example.
+Add a `unittest.TestCase` to `test_algorithms.py`, or create `Testing/test_<file name>.py`. Get the class from
+`ALGORITHMS["<class name>"]` (or import it), run it with `elevsim.run`, and check the result: `end_reason`,
+`metrics()`, `stop_sequences()`, `passengers`, and `frames` (each frame's `debug` holds what the algorithm passed to
+`ctx.debug`). See the `FreeRouteInsertionTests` and `LookEarlyReversalTests` classes for examples.

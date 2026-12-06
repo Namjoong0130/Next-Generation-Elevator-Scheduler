@@ -3,7 +3,7 @@
 Reinforcement-learning experiments. To be written next week.
 
 Planned uses:
-1. **RL-based scheduling algorithm**: the comparison approach in the project plan. Its trained policy is served through [Algorithms/rl_policy.py](../Algorithms/rl_policy.py) with the same `plan(obs, params)` interface as the other algorithms.
+1. **RL-based scheduling algorithm**: the comparison approach in the project plan. Its trained policy is served through [Algorithms/rl_policy.py](../Algorithms/rl_policy.py) as an `elevsim.Algorithm` subclass, like the other algorithms.
 2. **Hyperparameter tuning**: compare against the RL results to fine-tune `alpha`, `beta`, `gamma` of [Algorithms/free_route_insertion.py](../Algorithms/free_route_insertion.py).
 
 | File | Purpose |

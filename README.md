@@ -53,11 +53,7 @@ button level: algorithms see lit hall and car buttons and each car's load, never
 destinations before they board (`nᵢ` is used only by the simulator, for capacity). Each algorithm is a subclass of
 `elevsim.Algorithm` that edits each car's plan of stops; the simulator drives the cars.
 
-Algorithms written for the `plan(obs)` interface ([Algorithms/README.md](Algorithms/README.md)) run on the simulator
-through a bridge ([elevsim/obs_bridge.py](elevsim/obs_bridge.py)): [Algorithms/sim_bridge.py](Algorithms/sim_bridge.py)
-wraps `free_route_insertion` and `look_early_reversal` as `FreeRouteInsertion` and `LookEarlyReversal`. The bridge
-builds `obs` from the buttons only: each lit hall button is a waiting request with `n = 1` and an unknown destination
-(`destination_known = false`), and each lit car button is an on-board request.
+See [Algorithms/README.md](Algorithms/README.md) for the rules every algorithm file follows.
 
 ```python
 from elevsim import run
@@ -72,7 +68,7 @@ Command line (from the repository root):
 
 ```text
 python -m elevsim.run Scenarios/example.json Algorithms.fifo:Fifo --out runs/
-python -m elevsim.run Scenarios/example.json Algorithms.sim_bridge:FreeRouteInsertion Algorithms.sim_bridge:LookEarlyReversal --out runs/
+python -m elevsim.run Scenarios/example.json Algorithms.free_route_insertion:FreeRouteInsertion Algorithms.look_early_reversal:LookEarlyReversal --out runs/
 python -m elevsim.grader "runs/*.json" --csv runs/table.csv
 python -m elevsim.generate --floors 100 --elevators 2 --duration 3600 --rate 0.02 --pattern uniform --seed 1 --capacity 15 -o Scenarios/u1.json
 ```
@@ -121,9 +117,9 @@ Elevator-Scheduler/
 └── Visualization/     tools for visualizing simulations and comparing results (see Visualization/README.md)
 ```
 
-- **Algorithms/**: only the decision logic. Each file takes the current state and returns the stop plan of every elevator, through the shared interface described in [Algorithms/README.md](Algorithms/README.md). No simulator, request generator, or metrics code goes here.
+- **Algorithms/**: only the decision logic. Each file defines an `elevsim.Algorithm` subclass that sees the buttons and car states and edits each elevator's plan of stops, as described in [Algorithms/README.md](Algorithms/README.md). No simulator, request generator, or metrics code goes here.
 - **RL/**: training and evaluation of the RL-based comparison algorithm, and tuning of our algorithm's weights against it. See [RL/README.md](RL/README.md).
-- **Testing/**: tests kept out of the algorithm files. The common tests run every algorithm on the same scenarios and check the rules of [Algorithms/README.md](Algorithms/README.md); each algorithm can also have its own test file. See [Testing/README.md](Testing/README.md).
+- **Testing/**: tests kept out of the algorithm files. The common tests run every algorithm on the same scenarios; each algorithm can also have its own tests. See [Testing/README.md](Testing/README.md).
 - **Visualization/**: code that shows how elevators move and compares the algorithms' results. See [Visualization/README.md](Visualization/README.md).
 
 ## References

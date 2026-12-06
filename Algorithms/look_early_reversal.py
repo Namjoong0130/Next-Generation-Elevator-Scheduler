@@ -1,452 +1,244 @@
 """LOOK with cost-based early reversal (Our Algorithm 2).
 
-Owner: Junho. Ported to the shared interface in Algorithms/README.md.
+Owner: Junho. Moved from the plan(obs) interface to the simulator's Algorithm
+interface; the method and parameters are unchanged.
 
-Every car runs LOOK: it keeps its direction while it has stops ahead, boards
-only calls going its way, and reverses at the last stop. When a new call
-arrives, each car forecasts its future passenger-seconds (waiting + ride_weight
-* riding) with and without the call, and the call goes to the car with the
-smallest increase. A car heading away from the call may instead reverse early
-and fetch it directly (boarding only that call on the way): this is chosen
-when it picks the call up sooner and is still cheapest after adding
-reversal_penalty.
+* **LOOK:** each car keeps its direction while it has stops ahead, picks up only
+  calls going its way, and reverses at the last stop.
+* **Dispatch:** a new hall call goes to the car whose forecast cost rises least
+  (waiting person-ticks + ``ride_weight`` x riding person-ticks).
+* **Early reversal:** a car heading away from the call may turn back to fetch it
+  directly (picking up only that call on the way), when that picks it up sooner
+  and is still cheapest after adding ``reversal_penalty``.
 
-Entry point: plan(obs, params) -> dict (see Algorithms/README.md).
+Differences from the plan(obs) version, all coming from the interface:
+
+* The assigned calls and reversal targets are kept in the object between ticks,
+  so they never have to be guessed back from the plans.
+* A hall call's direction is known from its button, so LOOK only picks it up
+  when travelling that way (the obs version saw destination-unknown calls as
+  "either way").
+* The order of stops comes from the LOOK rule below; the times come from
+  ``elev.route_times``, which is exactly what the simulator will do.
+* People per call are unknown: a pickup counts one person and the car's load is
+  split evenly over its lit car buttons. New riders' destinations are unknown
+  until they press, so they ride until the end of the forecast.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field, replace
-from typing import Optional
+from dataclasses import dataclass
+from typing import Dict, List, Optional, Tuple
 
-Entry = tuple[str, int]  # ("P" | "D", request id)
+from elevsim import UP, Algorithm, Stop
 
-
-def sign(value: float) -> int:
-    return (value > 0) - (value < 0)
+Call = Tuple[int, str]          # (floor, dir) of a hall call
 
 
-# ---------------------------------------------------------------------------
-# Data model
-# ---------------------------------------------------------------------------
+def sign(x) -> int:
+    return (x > 0) - (x < 0)
 
 
-@dataclass(frozen=True)
-class Config:
-    num_floors: int
-    capacity: int
-    t_floor: float  # seconds per floor (original: travel)
-    t_stop: float  # seconds per stop (original: dwell)
-    destination_known: bool
+def dir_sign(d: str) -> int:
+    return 1 if d == UP else -1
 
 
 @dataclass(frozen=True)
 class Params:
     ride_weight: float = 1.0
     reversal_penalty: float = 60.0
-    max_steps: int = 200000  # safety bound on one forecast
 
 
-@dataclass(frozen=True)
-class Request:
-    id: int
-    source: int
-    destination: Optional[int]  # None while unknown
-    people: int
+class LookEarlyReversal(Algorithm):
+    name = "LookEarlyReversal"
 
-    @property
-    def direction(self) -> int:
-        # ASSUMPTION: a call with an unknown destination has direction 0 and
-        # may board a car going either way.
-        if self.destination is None:
-            return 0
-        return sign(self.destination - self.source)
+    def __init__(self, **params):
+        self.prm = Params(**params)
 
+    # ------------------------------------------------------------------ callbacks
+    def on_init(self, ctx):
+        self.assigned: Dict[int, List[Call]] = {e.id: [] for e in ctx.elevators}
+        self.reversal: Dict[int, Optional[Call]] = {e.id: None for e in ctx.elevators}
+        self.pending: List[Call] = []
+        self.dirty = False
 
-@dataclass
-class Car:
-    floor: int
-    direction: int = 0
-    next_floor: Optional[int] = None
-    ready_at: float = 0.0
-    waiting: list[Request] = field(default_factory=list)
-    riding: list[Request] = field(default_factory=list)
-    reversal_target: Optional[int] = None
+    def on_hall_call(self, ctx, floor, dir):
+        self.pending.append((floor, dir))
+        self.dirty = True
 
-    @property
-    def active(self) -> bool:
-        # ASSUMPTION: riders with an unknown destination keep their seats
-        # (capacity) but give the car no stop, so they do not keep it active.
-        return bool(self.waiting) or any(r.destination is not None for r in self.riding)
+    def on_hall_call_cleared(self, ctx, floor, dir):
+        call = (floor, dir)
+        for cid in self.assigned:
+            if call in self.assigned[cid]:
+                self.assigned[cid].remove(call)
+            if self.reversal[cid] == call:
+                self.reversal[cid] = None
+        if call in self.pending:
+            self.pending.remove(call)
+        self.dirty = True
 
-    def snapshot(self) -> "Car":
-        return replace(self, waiting=self.waiting.copy(), riding=self.riding.copy())
+    def on_car_call(self, ctx, elev, floor):
+        self.dirty = True
 
-    def arrive(self, now: float) -> None:
-        if self.next_floor is not None and now >= self.ready_at:
-            self.floor = self.next_floor
-            self.next_floor = None
+    def on_stop(self, ctx, elev, stop):
+        self.dirty = True
 
+    def on_tick(self, ctx):
+        if not (self.dirty or (self.pending and any(e.is_idle for e in ctx.elevators))):
+            return
+        self.dirty = False
+        self.ctx = ctx
+        cars = ctx.elevators
 
-@dataclass(frozen=True)
-class Candidate:
-    car: int
-    reverse: bool
-    pickup: float
-    cost: float
+        # A car whose forecast is impossible drops its reversal, then gives its calls back.
+        for e in cars:
+            if self.forecast(e) is None:
+                self.reversal[e.id] = None
+                if self.forecast(e) is None:
+                    self.pending += self.assigned[e.id]
+                    self.assigned[e.id] = []
 
+        # New calls in press order.
+        since = {(h.floor, h.dir): h.since for h in ctx.hall_calls}
+        waiting = sorted(set(self.pending), key=lambda c: (since.get(c, ctx.time), c))
+        self.pending = [c for c in waiting if not self.dispatch(cars, c)]
 
-def headcount(requests) -> int:
-    return sum(r.people for r in requests)
+        cost = 0.0
+        for e in cars:
+            result = self.forecast(e)
+            cost += result[0]
+            e.plan = result[2]
+        ctx.debug({"cost": cost, "pending": list(self.pending),
+                   "reversal_targets": {str(k): list(v) for k, v in self.reversal.items() if v}})
 
+    # ------------------------------------------------------------------ dispatch
+    def dispatch(self, cars, call: Call) -> bool:
+        """Give ``call`` to the cheapest car (or early reversal). False if no car can take it."""
+        prm = self.prm
+        candidates = []
+        for e in cars:
+            baseline = self.forecast(e)
+            normal = self.forecast(e, extra=call)
+            if baseline is None or normal is None or normal[1] is None:
+                continue
+            candidates.append((normal[0] - baseline[0], False, normal[1], e.id))
 
-def _matches(request: Request, travel: int) -> bool:
-    return request.direction == travel or request.direction == 0
+            start, travel = self.start(e)
+            toward = sign(call[0] - start) or dir_sign(call[1])
+            if self.reversal[e.id] is not None or not travel or toward != -travel:
+                continue
+            turned = self.forecast(e, extra=call, target=call)
+            if turned is not None and turned[1] is not None and turned[1] < normal[1]:
+                candidates.append((turned[0] - baseline[0] + prm.reversal_penalty, True, turned[1], e.id))
+        if not candidates:
+            return False
+        _, reverse, _, cid = min(candidates)     # cost, then plain LOOK, earlier pickup, lower id
+        self.assigned[cid].append(call)
+        if reverse:
+            self.reversal[cid] = call
+        return True
 
+    # ------------------------------------------------------------------ LOOK forecast
+    def start(self, e) -> Tuple[int, int]:
+        """Floor the car's route starts from, and its direction of travel."""
+        if e.motion:
+            return e.next_stoppable_floor(), 1 if e.motion == UP else -1
+        here = e.floor
+        if e.indicator:
+            return here, dir_sign(e.indicator)
+        for s in e.plan:
+            if s.floor != here:
+                return here, sign(s.floor - here)
+        return here, 0
 
-# ---------------------------------------------------------------------------
-# LOOK movement rule and forecast
-# ---------------------------------------------------------------------------
-
-
-def advance(car: Car, now: float, cfg: Config):
-    """Process a floor and return (boarded, dropped), or None for an infeasible route."""
-    car.arrive(now)
-    if now < car.ready_at:
-        return [], []
-
-    floor = car.floor
-    dropped = [r for r in car.riding if r.destination == floor]
-    car.riding = [r for r in car.riding if r.destination != floor]
-    free = cfg.capacity - headcount(car.riding)
-    target = next((r for r in car.waiting if r.id == car.reversal_target), None)
-    travel = car.direction
-    stops = [r.destination for r in car.riding if r.destination is not None]
-    stops += [r.source for r in car.waiting]
-
-    if target is not None:
-        travel = sign(target.source - floor) or target.direction
-        if floor == target.source and free < target.people:
+    def forecast(self, e, extra: Optional[Call] = None, target: Optional[Call] = "same"):
+        """(cost, pickup tick of ``extra``, stops in LOOK order) for car ``e``, or None if impossible."""
+        ctx = self.ctx
+        calls = list(self.assigned[e.id]) + ([extra] if extra else [])
+        target = self.reversal[e.id] if target == "same" else target
+        stops = self.look_stops(e, calls, target)
+        if stops is None:
             return None
-    elif travel:
-        can_board = any(r.source == floor and _matches(r, travel) and r.people <= free
-                        for r in car.waiting)
-        if not can_board and not any((stop - floor) * travel > 0 for stop in stops):
-            travel = -travel
-    elif car.waiting:
-        first = car.waiting[0]
-        travel = sign(first.source - floor) or first.direction
-    elif stops:
-        # ASSUMPTION: a car with riders but no direction heads to the first
-        # rider's destination (the original never reached this state).
-        travel = sign(stops[0] - floor)
+        times = e.route_times(stops)
+        drops = split_load(e)
+        now = ctx.time
+        end = times[-1].arrive if times else now
+        wait = ride = 0.0
+        pickup = None
+        done = set()
+        for s, t in zip(stops, times):
+            if s.dir is not None and (s.floor, s.dir) not in done:
+                done.add((s.floor, s.dir))
+                wait += t.arrive - now
+                ride += end - t.arrive              # destination unknown until they board
+                if (s.floor, s.dir) == extra:
+                    pickup = t.arrive
+            if s.floor in drops:
+                ride += drops.pop(s.floor) * (t.arrive - now)
+        return wait + self.prm.ride_weight * ride, pickup, stops
 
-    boarded, waiting = [], []
-    for request in car.waiting:
-        if (request.source == floor and _matches(request, travel) and request.people <= free
-                and (target is None or request.id == target.id)):
-            free -= request.people
-            boarded.append(request)
-            car.riding.append(request)
-            if request.id == car.reversal_target:
-                car.reversal_target = None
-        else:
-            waiting.append(request)
-    car.waiting = waiting
-    car.direction = travel
+    def look_stops(self, e, calls: List[Call], target: Optional[Call]) -> Optional[List[Stop]]:
+        """Stops in the order a LOOK car serves them (Junho's movement rule), or None if impossible."""
+        ctx = self.ctx
+        floor, travel = self.start(e)
+        cap = ctx.capacity if ctx.capacity is not None else 10**9
+        drops = split_load(e)
+        load = e.load
+        waiting = list(calls)
+        if target is not None and target not in waiting:
+            target = None
+        out: List[Stop] = []
+        idle, limit = 0, 2 * ctx.num_floors + 10
 
-    if boarded or dropped:
-        car.ready_at = now + cfg.t_stop
-    elif not car.active:
-        car.direction = 0
-    else:
-        if target is None and not any((stop - floor) * travel > 0 for stop in stops):
-            travel = -travel
-        if not travel:
-            return None
-        car.direction = travel
-        car.next_floor = floor + travel
-        car.ready_at = now + cfg.t_floor
+        while waiting or drops:
+            served = False
+            if floor in drops:
+                load -= drops.pop(floor)
+                out.append(Stop(floor))
+                served = True
+            free = cap - load
+            ahead = list(drops) + [f for f, _ in waiting]
+            if target is not None:
+                travel = sign(target[0] - floor) or dir_sign(target[1])
+                if floor == target[0] and free < 1:
+                    return None
+            elif travel:
+                can_board = any(f == floor and dir_sign(d) == travel for f, d in waiting) and free >= 1
+                if not can_board and not any((x - floor) * travel > 0 for x in ahead):
+                    travel = -travel
+            elif waiting:
+                travel = sign(waiting[0][0] - floor) or dir_sign(waiting[0][1])
+            elif drops:
+                travel = sign(next(iter(drops)) - floor)
 
-    return boarded, dropped
-
-
-def forecast(car: Car, now: float, cfg: Config, prm: Params,
-             request_id: Optional[int] = None):
-    """Simulate known calls only.
-
-    Returns (cost, pickup time of request_id, stop entries in order), where
-    cost = waiting person-seconds + ride_weight * riding person-seconds, or
-    None if the route is infeasible.
-    """
-    car = car.snapshot()
-    wait = ride = 0.0
-    pickup: Optional[float] = None
-    events: list[Entry] = []
-    steps = idle = 0
-    # A LOOK car passes every floor within two sweeps; no board or drop in that
-    # time means some call can never board (e.g. seats held by riders whose
-    # destination is unknown).
-    idle_limit = 2 * cfg.num_floors + 10
-    while car.active:
-        steps += 1
-        if steps > prm.max_steps:
-            return None
-        result = advance(car, now, cfg)
-        if result is None:
-            return None
-        boarded, dropped = result
-        events += [("D", r.id) for r in dropped] + [("P", r.id) for r in boarded]
-        if boarded or dropped:
-            idle = 0
-        else:
+            for call in list(waiting):
+                f, d = call
+                if f == floor and dir_sign(d) == travel and free >= 1 and target in (None, call):
+                    waiting.remove(call)
+                    out.append(Stop(f, d))
+                    load += 1
+                    free -= 1
+                    served = True
+                    if call == target:
+                        target = None
+            if served:
+                idle = 0
+                continue                            # the same floor again: more may board after a reversal
+            if not (waiting or drops):
+                break
             idle += 1
-            if idle > idle_limit:
+            if idle > limit:
+                return None                         # someone can never board
+            if target is None and not any((x - floor) * travel > 0 for x in ahead):
+                travel = -travel
+            if not travel:
                 return None
-        if any(r.id == request_id for r in boarded):
-            pickup = now
-        if not car.active:
-            break
-
-        elapsed = car.ready_at - now
-        if elapsed <= 0:
-            return None
-        wait += headcount(car.waiting) * elapsed
-        ride += headcount(car.riding) * elapsed
-        now = car.ready_at
-    return wait + prm.ride_weight * ride, pickup, events
+            floor += travel
+        return out
 
 
-def dispatch(cars: list[Car], request: Request, now: float, cfg: Config,
-             prm: Params) -> Optional[Candidate]:
-    """Assign request to the cheapest car (or early reversal); None if no car can take it."""
-    candidates = []
-    for index, car in enumerate(cars):
-        baseline = forecast(car, now, cfg, prm, request.id)
-        proposal = car.snapshot()
-        proposal.waiting.append(request)
-        normal = forecast(proposal, now, cfg, prm, request.id)
-        if baseline is None or normal is None or normal[1] is None:
-            continue
-        candidates.append(Candidate(index, False, normal[1], normal[0] - baseline[0]))
-
-        boundary = car.next_floor if car.next_floor is not None else car.floor
-        target_direction = sign(request.source - boundary) or request.direction
-        if car.reversal_target is not None or not car.direction or target_direction != -car.direction:
-            continue
-        proposal.reversal_target = request.id
-        turned = forecast(proposal, now, cfg, prm, request.id)
-        if turned is not None and turned[1] is not None and turned[1] < normal[1]:
-            cost = turned[0] - baseline[0] + prm.reversal_penalty
-            candidates.append(Candidate(index, True, turned[1], cost))
-
-    if not candidates:
-        return None
-    # Equal-cost plans favor normal LOOK, then earlier pickup and lower car index.
-    candidates.sort(key=lambda c: (c.cost, c.reverse, c.pickup, c.car))
-    chosen = candidates[0]
-    car = cars[chosen.car]
-    car.waiting.append(request)
-    if chosen.reverse:
-        car.reversal_target = request.id
-    return chosen
-
-
-# ---------------------------------------------------------------------------
-# Rebuilding the cars from obs
-# ---------------------------------------------------------------------------
-
-
-def _floor_of(kind: str, req: Optional[Request]) -> Optional[int]:
-    if req is None:
-        return None
-    return req.source if kind == "P" else req.destination
-
-
-def _first_floor(events: list[Entry], reqs: dict[int, Request]) -> Optional[int]:
-    for kind, rid in events:
-        f = _floor_of(kind, reqs.get(rid))
-        if f is not None:
-            return f
-    return None
-
-
-def _head_direction(head: list[Entry], floor: int, reqs: dict[int, Request]) -> int:
-    """Direction of travel implied by the input plan.
-
-    Entries on the current floor are served here: a pickup among them shows
-    the direction the car leaves in; otherwise the first entry on another
-    floor gives it.
-    """
-    for kind, rid in head:
-        f = _floor_of(kind, reqs[rid])
-        assert f is not None
-        if f != floor:
-            return sign(f - floor)
-        if kind == "P":
-            return reqs[rid].direction
-    return 0
-
-
-def plan(obs: dict, params: Optional[dict] = None) -> dict:
-    """Return the stop plan of every elevator.
-
-    The cars are rebuilt from obs on every call (the function keeps no state):
-      * floor: the locked stop's floor, otherwise the nearest floor to pos;
-      * riders: on-board requests of the car, plus requests whose locked P is
-        being served now; requests whose locked D is being served have left;
-      * assigned calls: waiting requests with an unlocked P in the car's plan;
-      * direction: toward the first unlocked entry of the input plan;
-      * early reversal: if the input plan starts with a pickup that plain LOOK
-        would not serve first, or the car heads for it with a rider's
-        destination behind, the car is still fetching it.
-    Unassigned waiting requests are then dispatched in order of call time, and
-    each car's plan is the stop order of its LOOK forecast, after its locked
-    entries.
-    """
-    prm = Params(**(params or {}))
-    c = obs["config"]
-    cfg = Config(int(c["num_floors"]), int(c["capacity"]), float(c["t_floor"]),
-                 float(c["t_stop"]), bool(c["destination_known"]))
-    now = float(obs["now"])
-
-    reqs: dict[int, Request] = {}
-    call_time: dict[int, float] = {}
-    waiting_ids: list[int] = []
-    for r in obs.get("waiting", []):
-        rid = int(r["id"])
-        d = r.get("d")
-        dest = int(d) if (d is not None and cfg.destination_known) else None
-        reqs[rid] = Request(rid, int(r["s"]), dest, int(r["n"]))
-        call_time[rid] = float(r["t"])
-        waiting_ids.append(rid)
-    onboard_of: dict[int, list[Request]] = {}
-    for r in obs.get("onboard", []):
-        rid = int(r["id"])
-        # The pickup floor of an on-board request is not needed: use d.
-        req = Request(rid, int(r["d"]), int(r["d"]), int(r["n"]))
-        reqs[rid] = req
-        onboard_of.setdefault(int(r["elevator"]), []).append(req)
-    waiting_set = set(waiting_ids)
-
-    def by_call(rid: int) -> tuple[float, int]:
-        return call_time[rid], rid
-
-    eids: list[int] = []
-    cars: list[Car] = []
-    prefixes: list[list[Entry]] = []
-    heads: list[list[Entry]] = []
-    claimed: set[int] = set()
-    for e in sorted(obs["elevators"], key=lambda x: int(x["id"])):
-        eid = int(e["id"])
-        raw = [(str(k), int(rid)) for k, rid in e.get("plan", [])]
-        locked = min(int(e.get("locked", 0)), len(raw))
-        prefix, rest = raw[:locked], raw[locked:]
-
-        locked_floor = _first_floor(prefix, reqs)
-        dropping = {rid for k, rid in prefix if k == "D"}
-        boarding = [rid for k, rid in prefix if k == "P" and rid in waiting_set]
-        riding = [r for r in onboard_of.get(eid, []) if r.id not in dropping]
-        for rid in boarding:
-            claimed.add(rid)
-            riding.append(reqs[rid])
-
-        assigned = []
-        for k, rid in rest:
-            if k == "P" and rid in waiting_set and rid not in claimed:
-                claimed.add(rid)
-                assigned.append(rid)
-        assigned.sort(key=by_call)
-
-        head = [(k, rid) for k, rid in rest
-                if (k == "P" and rid in waiting_set and rid in assigned)
-                or (k == "D" and any(r.id == rid for r in riding))]
-        pos = float(e["pos"])
-        busy = max(float(e.get("busy_until", now)), now)
-        if locked_floor is not None:
-            floor, ready = locked_floor, busy
-        elif pos != int(pos) and head:
-            # A car between floors is moving toward its plan head; it cannot
-            # stop before the next floor in that direction.
-            hf = _floor_of(head[0][0], reqs[head[0][1]])
-            assert hf is not None
-            floor = int(pos) + 1 if hf > pos else int(pos)
-            ready = busy + abs(floor - pos) * cfg.t_floor
-        else:
-            # ASSUMPTION: an idle car between floors settles at the nearest one.
-            floor = int(pos + 0.5)
-            ready = busy + abs(floor - pos) * cfg.t_floor
-
-        car = Car(floor, ready_at=ready, riding=riding,
-                  waiting=[reqs[rid] for rid in assigned])
-        if head and pos != int(pos) and locked_floor is None:
-            hf = _floor_of(head[0][0], reqs[head[0][1]])
-            assert hf is not None
-            car.direction = sign(hf - pos)
-        elif head:
-            car.direction = _head_direction(head, floor, reqs)
-        elif car.riding:
-            dests = [r.destination for r in car.riding if r.destination is not None]
-            car.direction = sign(dests[0] - floor) if dests else 0
-        eids.append(eid)
-        cars.append(car)
-        prefixes.append(prefix)
-        heads.append(head)
-
-    # Infer an early reversal still in progress from the input plan, which is
-    # the stop order this function returned last time:
-    #   * under plain LOOK every rider's destination lies ahead in the
-    #     direction of travel, so a car heading for a pickup with a rider's
-    #     destination behind it is reversing early;
-    #   * so is a car whose plan starts with a pickup that plain LOOK would
-    #     not serve first.
-    # ASSUMPTION: when plain LOOK would take the same route, the car is taken
-    # to be running plain LOOK (the plan cannot tell the two apart).
-    for car, head in zip(cars, heads):
-        if not head or head[0][0] != "P":
-            continue
-        target = reqs[head[0][1]]
-        toward = sign(target.source - car.floor) or target.direction
-        behind = any(r.destination is not None and (r.destination - car.floor) * toward < 0
-                     for r in car.riding)
-        if behind:
-            car.reversal_target = target.id
-            continue
-        normal = forecast(car, now, cfg, prm)
-        if normal is not None and _first_floor(normal[2], reqs) != target.source:
-            car.reversal_target = target.id
-
-    # Cars whose rebuilt state cannot be served give their calls back.
-    pending = [rid for rid in waiting_ids if rid not in claimed]
-    for car in cars:
-        if forecast(car, now, cfg, prm) is not None:
-            continue
-        car.reversal_target = None
-        if forecast(car, now, cfg, prm) is not None:
-            continue
-        # ASSUMPTION: assigned calls of an infeasible car are dispatched again.
-        pending += [r.id for r in car.waiting]
-        car.waiting = []
-
-    unassigned: list[int] = []
-    for rid in sorted(set(pending), key=by_call):
-        req = reqs[rid]
-        if req.people > cfg.capacity or dispatch(cars, req, now, cfg, prm) is None:
-            unassigned.append(rid)
-
-    plans: dict[str, list[list]] = {}
-    cost = 0.0
-    reversal: dict[str, int] = {}
-    for eid, car, prefix in zip(eids, cars, prefixes):
-        result = forecast(car, now, cfg, prm)
-        assert result is not None
-        cost += result[0]
-        plans[str(eid)] = [[k, rid] for k, rid in prefix + result[2]]
-        if car.reversal_target is not None:
-            reversal[str(eid)] = car.reversal_target
-    return {
-        "plans": plans,
-        "unassigned": sorted(unassigned),
-        "cost": cost,
-        "reversal_targets": reversal,
-    }
+def split_load(e) -> Dict[int, int]:
+    """The car's load spread over its lit car buttons (the simulator does not say who goes where)."""
+    floors = sorted(e.car_calls)
+    k = len(floors)
+    return {f: max(e.load // k + (1 if j < e.load % k else 0), 1) for j, f in enumerate(floors)}
