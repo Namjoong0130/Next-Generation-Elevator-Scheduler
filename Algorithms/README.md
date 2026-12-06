@@ -8,10 +8,15 @@ Each file in this folder implements one elevator scheduling algorithm. All files
 | --- | --- | --- | --- |
 | SCAN | Jooyeong | TBD | Existing approach (assumed current library operation): sweeps end to end, serving calls on the way |
 | LOOK | Aditi | TBD | Like SCAN but reverses at the last request instead of the end floor; candidate for event days |
-| FIFO | Chansol | TBD | Simple baseline: serves calls in arrival order |
+| FIFO | Chansol | [fifo.py](fifo.py) ([notes](../docs/fifo.md)) | Simple baseline: serves calls in arrival order |
 | Our Algorithm: free-route cost-based insertion | Namjoong | [free_route_insertion.py](free_route_insertion.py) | Proposed approach |
 | Our Algorithm 2: LOOK with cost-based early reversal | Junho | [look_early_reversal.py](look_early_reversal.py) | Proposed approach |
 | RL-based algorithm | TBD | [rl_policy.py](rl_policy.py) (training in [RL/](../RL/)) | Comparison approach |
+
+> **Shared simulator.** The simulator in [elevsim/](../elevsim/) uses a different interface: a subclass of
+> `elevsim.Algorithm` that sees buttons and car state and edits each car's plan of stops (see
+> [docs/spec.md](../docs/spec.md) section 7 and [fifo.py](fifo.py)). The `plan(obs)` rules below describe the earlier
+> interface; algorithms written for it need to be ported before they can run on the simulator.
 
 ## Rules every algorithm file must follow
 

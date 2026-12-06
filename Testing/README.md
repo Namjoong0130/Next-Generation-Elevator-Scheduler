@@ -12,6 +12,9 @@ python -m unittest discover -s Testing -v
 
 Python 3.10+, standard library only.
 
+The simulator and FIFO tests use pytest (`python -m pip install pytest`). `python -m pytest` runs them together with
+the tests above; without pytest, unittest discovery skips them.
+
 ## Files
 
 | File | Purpose |
@@ -20,6 +23,7 @@ Python 3.10+, standard library only.
 | `scenarios.py` | Standard input scenarios (`standard_scenarios`), each in both destination-known and destination-unknown mode |
 | `test_contract.py` | Common tests, run on every algorithm and every scenario |
 | `test_checker.py` | Tests of the checker itself: deliberately broken outputs must be reported |
+| `test_sim.py` | Simulator, plans, capacity, route timing, grader and FIFO (pytest) |
 | `test_<algorithm>.py` | Tests specific to one algorithm (its own numbers and behaviour) |
 
 ## Common tests (every algorithm)

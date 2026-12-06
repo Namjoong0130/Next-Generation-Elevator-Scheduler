@@ -43,8 +43,37 @@ The current problem formulation assumes that the library elevators operate using
 | Our Algorithm: free-route cost-based insertion | Namjoong | [Algorithms/free_route_insertion.py](Algorithms/free_route_insertion.py) |
 | Our Algorithm 2: LOOK with cost-based early reversal | Junho | [Algorithms/look_early_reversal.py](Algorithms/look_early_reversal.py) |
 | LOOK | Aditi | TBD |
-| FIFO | Chansol | TBD |
+| FIFO | Chansol | [Algorithms/fifo.py](Algorithms/fifo.py) ([notes](docs/fifo.md)) |
 | SCAN | Jooyeong | TBD |
+
+## Simulator
+
+The shared simulator (`elevsim/`), grader and replay viewer are specified in [docs/spec.md](docs/spec.md). It runs at
+button level: algorithms see lit hall and car buttons and each car's load, never the number of people waiting or their
+destinations before they board (`nᵢ` is used only by the simulator, for capacity). Each algorithm is a subclass of
+`elevsim.Algorithm` that edits each car's plan of stops; the simulator drives the cars.
+
+> The algorithms written for the earlier `plan(obs)` interface ([Algorithms/README.md](Algorithms/README.md)) do not run
+> on this simulator yet and need to be ported to the `Algorithm` interface (spec section 7).
+
+```python
+from elevsim import run
+from Algorithms.fifo import Fifo
+
+result = run(Fifo, "Scenarios/example.json")
+print(result.metrics())
+result.save("runs/example__FIFO.json")
+```
+
+Command line (from the repository root):
+
+```text
+python -m elevsim.run Scenarios/example.json Algorithms.fifo:Fifo --out runs/
+python -m elevsim.grader "runs/*.json" --csv runs/table.csv
+python -m elevsim.generate --floors 100 --elevators 2 --duration 3600 --rate 0.02 --pattern uniform --seed 1 --capacity 15 -o Scenarios/u1.json
+```
+
+Replay: open [Visualization/viewer.html](Visualization/viewer.html) in a browser and drag a saved result file onto it.
 
 ## Input format
 
@@ -79,7 +108,10 @@ These are initial assumptions and may change as needed.
 ```
 Elevator-Scheduler/
 ├── README.md          this file
+├── elevsim/           shared simulator, grader and scenario generator (see docs/spec.md)
 ├── Algorithms/        one file per scheduling algorithm (see Algorithms/README.md)
+├── Scenarios/         scenario JSON files
+├── docs/              simulator specification and algorithm notes
 ├── RL/                reinforcement-learning training, evaluation and weight tuning (see RL/README.md)
 ├── Testing/           common tests run on every algorithm (see Testing/README.md)
 └── Visualization/     tools for visualizing simulations and comparing results (see Visualization/README.md)
