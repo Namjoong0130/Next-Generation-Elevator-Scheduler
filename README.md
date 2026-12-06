@@ -84,6 +84,9 @@ Each request is `Rᵢ = (tᵢ, sᵢ, dᵢ, nᵢ)`:
 - `dᵢ`: destination floor
 - `nᵢ`: number of people waiting for the request
 
+Only the simulator knows `dᵢ` and `nᵢ`. As in a real elevator, an algorithm learns a destination only when the
+passenger has boarded and pressed a car button, and it never sees `nᵢ` (it sees how many people are in each car).
+
 ## Initial system conditions
 
 - Two elevators
@@ -101,7 +104,6 @@ These are initial assumptions and may change as needed.
 - Evaluation metrics for measuring waiting time, travel time, and energy savings
 - Demand patterns for each event and the prediction method for predictive parking
 - The RL algorithm and its training and evaluation conditions
-- Whether to assume the destination floor `dᵢ` is known when a call is placed
 
 ## Repository layout
 
