@@ -41,7 +41,7 @@ The current problem formulation assumes that the library elevators operate using
 | Algorithm | Owner | File |
 | --- | --- | --- |
 | Our Algorithm: free-route cost-based insertion | Namjoong | [Algorithms/free_route_insertion.py](Algorithms/free_route_insertion.py) |
-| Our Algorithm 2 | Junho | TBD |
+| Our Algorithm 2: LOOK with cost-based early reversal | Junho | [Algorithms/look_early_reversal.py](Algorithms/look_early_reversal.py) |
 | LOOK | Aditi | TBD |
 | FIFO | Chansol | TBD |
 | SCAN | Jooyeong | TBD |
@@ -81,11 +81,13 @@ Elevator-Scheduler/
 ├── README.md          this file
 ├── Algorithms/        one file per scheduling algorithm (see Algorithms/README.md)
 ├── RL/                reinforcement-learning training, evaluation and weight tuning (see RL/README.md)
+├── Testing/           common tests run on every algorithm (see Testing/README.md)
 └── Visualization/     tools for visualizing simulations and comparing results (see Visualization/README.md)
 ```
 
 - **Algorithms/**: only the decision logic. Each file takes the current state and returns the stop plan of every elevator, through the shared interface described in [Algorithms/README.md](Algorithms/README.md). No simulator, request generator, or metrics code goes here.
 - **RL/**: training and evaluation of the RL-based comparison algorithm, and tuning of our algorithm's weights against it. See [RL/README.md](RL/README.md).
+- **Testing/**: tests kept out of the algorithm files. The common tests run every algorithm on the same scenarios and check the rules of [Algorithms/README.md](Algorithms/README.md); each algorithm can also have its own test file. See [Testing/README.md](Testing/README.md).
 - **Visualization/**: code that shows how elevators move and compares the algorithms' results. See [Visualization/README.md](Visualization/README.md).
 
 ## References

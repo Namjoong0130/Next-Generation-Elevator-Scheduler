@@ -10,7 +10,7 @@ Each file in this folder implements one elevator scheduling algorithm. All files
 | LOOK | Aditi | TBD | Like SCAN but reverses at the last request instead of the end floor; candidate for event days |
 | FIFO | Chansol | TBD | Simple baseline: serves calls in arrival order |
 | Our Algorithm: free-route cost-based insertion | Namjoong | [free_route_insertion.py](free_route_insertion.py) | Proposed approach |
-| Our Algorithm 2 | Junho | TBD | Proposed approach |
+| Our Algorithm 2: LOOK with cost-based early reversal | Junho | [look_early_reversal.py](look_early_reversal.py) | Proposed approach |
 | RL-based algorithm | TBD | [rl_policy.py](rl_policy.py) (training in [RL/](../RL/)) | Comparison approach |
 
 ## Rules every algorithm file must follow
@@ -84,6 +84,8 @@ Requests follow the project format `Rᵢ = (tᵢ, sᵢ, dᵢ, nᵢ)`.
 - The first `locked` entries of each input plan are kept unchanged and first.
 - Every on-board request has a `D` entry in the plan of the elevator carrying it.
 - Each request appears in at most one elevator, with at most one `P` and one `D`; `P` comes before `D`.
+- With `destination_known = true`, an assigned waiting request has both its `P` and its `D`, in the same elevator.
+- Every waiting request is either in a plan or in `unassigned`, never both.
 - Simulated load never exceeds `capacity` (`P` adds `n`, `D` subtracts `n`).
 - With `destination_known = false`, only `P` entries are inserted for waiting requests; their `D` is added once they appear in `onboard`.
 
@@ -95,7 +97,7 @@ Requests follow the project format `Rᵢ = (tᵢ, sᵢ, dᵢ, nᵢ)`.
 - **Deterministic.** The same `obs` and `params` give the same result, so comparisons can be reproduced. The RL algorithm may use randomness during training, but `plan` itself must be deterministic.
 - **Tunable values go in `params`**, with defaults, never as constants buried in the code.
 - **Python 3.10+, standard library only**, unless the team agrees otherwise (for example for the RL model).
-- **Self-test.** Put small tests in an `if __name__ == "__main__":` block so `python <file>.py` checks the file on its own.
+- **No tests in the algorithm file.** Tests live in [Testing/](../Testing/): the common tests run automatically on every file here that defines `plan`, and algorithm-specific tests go in `Testing/test_<file name>.py`.
 - **Header docstring.** Start each file with a short docstring: algorithm name, owner, and a one-paragraph description.
 
 ## free_route_insertion.py (Our Algorithm, Namjoong)
@@ -137,4 +139,22 @@ Starting values per scenario (to be tuned):
 | Non-exam period | 1 | 5 |
 | Event days | 2 | 3 |
 
-Run `python free_route_insertion.py` to run its tests.
+Its tests are in [Testing/test_free_route_insertion.py](../Testing/test_free_route_insertion.py).
+
+## look_early_reversal.py (Our Algorithm 2, Junho)
+
+Ported from Junho's original script to the shared interface.
+
+- **LOOK:** each car keeps its direction while it has stops ahead, boards only calls going its way, and reverses at the last stop.
+- **Dispatch:** a new call goes to the car whose forecast cost rises least. The forecast cost is waiting person-seconds plus `ride_weight` × riding person-seconds.
+- **Early reversal:** a car heading away from the call may turn back to fetch it directly, boarding only that call on the way. This is chosen when it picks the call up sooner and is still cheapest after adding `reversal_penalty`.
+- **Stateless:** each call rebuilds the cars' direction and any reversal in progress from the input plans. When plain LOOK would take the same route as a reversal in progress, the plan cannot show the difference and the car is treated as running plain LOOK.
+
+| Parameter | Default | Meaning |
+| --- | --- | --- |
+| `ride_weight` | 1.0 | Weight of riding time against waiting time in the forecast cost |
+| `reversal_penalty` | 60.0 | Extra cost (person-seconds) of an early reversal |
+
+Extra output: `cost` (total forecast cost) and `reversal_targets` (`{"<elevator id>": request id}` for cars currently reversing early).
+
+Its tests are in [Testing/test_look_early_reversal.py](../Testing/test_look_early_reversal.py).
