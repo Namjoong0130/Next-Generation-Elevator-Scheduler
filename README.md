@@ -53,8 +53,11 @@ button level: algorithms see lit hall and car buttons and each car's load, never
 destinations before they board (`nᵢ` is used only by the simulator, for capacity). Each algorithm is a subclass of
 `elevsim.Algorithm` that edits each car's plan of stops; the simulator drives the cars.
 
-> The algorithms written for the earlier `plan(obs)` interface ([Algorithms/README.md](Algorithms/README.md)) do not run
-> on this simulator yet and need to be ported to the `Algorithm` interface (spec section 7).
+Algorithms written for the `plan(obs)` interface ([Algorithms/README.md](Algorithms/README.md)) run on the simulator
+through a bridge ([elevsim/obs_bridge.py](elevsim/obs_bridge.py)): [Algorithms/sim_bridge.py](Algorithms/sim_bridge.py)
+wraps `free_route_insertion` and `look_early_reversal` as `FreeRouteInsertion` and `LookEarlyReversal`. The bridge
+builds `obs` from the buttons only: each lit hall button is a waiting request with `n = 1` and an unknown destination
+(`destination_known = false`), and each lit car button is an on-board request.
 
 ```python
 from elevsim import run
@@ -69,6 +72,7 @@ Command line (from the repository root):
 
 ```text
 python -m elevsim.run Scenarios/example.json Algorithms.fifo:Fifo --out runs/
+python -m elevsim.run Scenarios/example.json Algorithms.sim_bridge:FreeRouteInsertion Algorithms.sim_bridge:LookEarlyReversal --out runs/
 python -m elevsim.grader "runs/*.json" --csv runs/table.csv
 python -m elevsim.generate --floors 100 --elevators 2 --duration 3600 --rate 0.02 --pattern uniform --seed 1 --capacity 15 -o Scenarios/u1.json
 ```

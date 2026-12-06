@@ -16,7 +16,9 @@ Each file in this folder implements one elevator scheduling algorithm. All files
 > **Shared simulator.** The simulator in [elevsim/](../elevsim/) uses a different interface: a subclass of
 > `elevsim.Algorithm` that sees buttons and car state and edits each car's plan of stops (see
 > [docs/spec.md](../docs/spec.md) section 7 and [fifo.py](fifo.py)). The `plan(obs)` rules below describe the earlier
-> interface; algorithms written for it need to be ported before they can run on the simulator.
+> interface. Algorithms written for it run on the simulator through [elevsim/obs_bridge.py](../elevsim/obs_bridge.py)
+> (wrappers in [sim_bridge.py](sim_bridge.py)), which turns the lit buttons into requests with `n = 1` and unknown
+> destinations, and the returned P/D entries into stops.
 
 ## Rules every algorithm file must follow
 

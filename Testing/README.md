@@ -24,6 +24,7 @@ the tests above; without pytest, unittest discovery skips them.
 | `test_contract.py` | Common tests, run on every algorithm and every scenario |
 | `test_checker.py` | Tests of the checker itself: deliberately broken outputs must be reported |
 | `test_sim.py` | Simulator, plans, capacity, route timing, grader and FIFO (pytest) |
+| `test_sim_bridge.py` | The `plan(obs)` algorithms running on the simulator through `elevsim/obs_bridge.py`: everyone is delivered, every output follows the rules, and `obs` is built correctly |
 | `test_<algorithm>.py` | Tests specific to one algorithm (its own numbers and behaviour) |
 
 ## Common tests (every algorithm)
