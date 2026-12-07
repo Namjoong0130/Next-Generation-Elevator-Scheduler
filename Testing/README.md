@@ -21,12 +21,12 @@ the tests above; without pytest, unittest discovery skips them.
 | File | Purpose |
 | --- | --- |
 | `test_algorithms.py` | Common tests run on every algorithm, plus tests specific to free_route_insertion and look_early_reversal (unittest) |
-| `test_sim.py` | Simulator, plans, capacity, route timing, grader and FIFO (pytest) |
+| `test_sim.py` | Simulator, plans, capacity, hall cameras, route timing, grader and FIFO (pytest) |
 
 ## Common tests (every algorithm)
 
 Every `elevsim.Algorithm` subclass defined in an `Algorithms/*.py` file is picked up automatically. On every standard
-scenario it must:
+scenario, with and without hall cameras, it must:
 
 - **Finish without an error** and **deliver everyone**.
 - **Be deterministic:** two runs on the same scenario give the same stops.

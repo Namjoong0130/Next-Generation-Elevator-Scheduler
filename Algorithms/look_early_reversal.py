@@ -20,9 +20,11 @@ Differences from the plan(obs) version, all coming from the interface:
   "either way").
 * The order of stops comes from the LOOK rule below; the times come from
   ``elev.route_times``, which is exactly what the simulator will do.
-* People per call are unknown: a pickup counts one person and the car's load is
-  split evenly over its lit car buttons. New riders' destinations are unknown
-  until they press, so they ride until the end of the forecast.
+* People per call come from the hall camera (1 without cameras) and weight the
+  forecast cost. Riders' destinations are unknown until they press, so the car's
+  load is split evenly over its lit car buttons, new riders ride until the end of
+  the forecast, and a pickup reserves one place in the capacity check (counting
+  all of them makes a car look full and refuse calls).
 """
 
 from __future__ import annotations
@@ -75,6 +77,9 @@ class LookEarlyReversal(Algorithm):
                 self.reversal[cid] = None
         if call in self.pending:
             self.pending.remove(call)
+        self.dirty = True
+
+    def on_waiting_changed(self, ctx, floor, dir, count):
         self.dirty = True
 
     def on_car_call(self, ctx, elev, floor):
@@ -169,13 +174,18 @@ class LookEarlyReversal(Algorithm):
         for s, t in zip(stops, times):
             if s.dir is not None and (s.floor, s.dir) not in done:
                 done.add((s.floor, s.dir))
-                wait += t.arrive - now
-                ride += end - t.arrive              # destination unknown until they board
+                n = self.people((s.floor, s.dir))
+                wait += n * (t.arrive - now)
+                ride += n * (end - t.arrive)        # destination unknown until they board
                 if (s.floor, s.dir) == extra:
                     pickup = t.arrive
             if s.floor in drops:
                 ride += drops.pop(s.floor) * (t.arrive - now)
         return wait + self.prm.ride_weight * ride, pickup, stops
+
+    def people(self, call: Call) -> int:
+        """People waiting for ``call`` (hall camera), 1 without cameras."""
+        return self.ctx.waiting(*call) or 1
 
     def look_stops(self, e, calls: List[Call], target: Optional[Call]) -> Optional[List[Stop]]:
         """Stops in the order a LOOK car serves them (Junho's movement rule), or None if impossible."""
@@ -216,7 +226,7 @@ class LookEarlyReversal(Algorithm):
                 if f == floor and dir_sign(d) == travel and free >= 1 and target in (None, call):
                     waiting.remove(call)
                     out.append(Stop(f, d))
-                    load += 1
+                    load += 1                       # one place per pickup (see the module docstring)
                     free -= 1
                     served = True
                     if call == target:

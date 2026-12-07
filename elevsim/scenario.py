@@ -25,7 +25,7 @@ class Scenario:
     name: str = "scenario"
     start_floors: List[int] = field(default_factory=list)
     time_model: TimeModel = field(default_factory=TimeModel)
-    max_time: int = 0
+    max_time: Optional[int] = None   # None = last request time + 10000
     seed: int = 0
     capacity: Optional[int] = None   # people per car; None = unlimited
 
@@ -33,7 +33,7 @@ class Scenario:
         if not self.start_floors:
             self.start_floors = [1] * self.num_elevators
         self.requests = sorted((Request(*r) for r in self.requests), key=lambda r: r.t)  # stable
-        if not self.max_time:
+        if self.max_time is None:
             last = self.requests[-1].t if self.requests else 0
             self.max_time = last + 10000
         self.validate()
@@ -63,16 +63,25 @@ class Scenario:
             check(r.n >= 1, f"{where}: n must be >= 1")
 
     # ---- conversion
+    KEYS = {"name", "num_floors", "num_elevators", "start_floors", "time_model", "max_time", "seed", "capacity",
+            "requests"}
+
     @classmethod
     def from_dict(cls, data: dict) -> "Scenario":
+        unknown = sorted(set(data) - cls.KEYS)
+        if unknown:
+            raise ValueError(f"scenario {data.get('name', 'scenario')!r}: unknown keys {unknown}")
         tm = data.get("time_model") or {}
+        unknown = sorted(set(tm) - {"T_floor", "T_stop"})
+        if unknown:
+            raise ValueError(f"scenario {data.get('name', 'scenario')!r}: unknown time_model keys {unknown}")
         return cls(
             name=data.get("name", "scenario"),
             num_floors=data["num_floors"],
             num_elevators=data["num_elevators"],
             start_floors=list(data.get("start_floors") or []),
             time_model=TimeModel(T_floor=tm.get("T_floor", 1), T_stop=tm.get("T_stop", 2)),
-            max_time=data.get("max_time", 0),
+            max_time=data.get("max_time"),
             seed=data.get("seed", 0),
             capacity=data.get("capacity"),
             requests=[tuple(r) for r in data.get("requests", [])],

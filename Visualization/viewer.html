@@ -169,7 +169,7 @@ function load(text, name) {
   setPlaying(false);
   $("intro").style.display = "none";
   const sc = d.scenario;
-  $("meta").textContent = `${name} · ${d.algorithm} on ${sc.name} · ${sc.num_floors} floors, ` +
+  $("meta").textContent = `${name} · ${d.algorithm}${d.camera ? "" : " (no camera)"} on ${sc.name} · ${sc.num_floors} floors, ` +
     `${sc.num_elevators} cars` + (sc.capacity != null ? ` × ${sc.capacity} people` : "") + ` · ended: ${d.end_reason} at t=${d.final_time}`;
   const scrub = $("scrub");
   scrub.max = S.frames.length - 1; scrub.value = 0;
@@ -393,6 +393,7 @@ function describeEvent(e) {
   switch (e.type) {
     case "hall_call_on": return `hall ${e.floor}${ARROW[e.dir]} on`;
     case "hall_call_off": return `hall ${e.floor}${ARROW[e.dir]} off`;
+    case "waiting_changed": return `camera ${e.floor}${ARROW[e.dir]}: ${e.count} waiting`;
     case "car_call_on": return `${car}button ${e.floor} on`;
     case "car_call_off": return `${car}button ${e.floor} off`;
     case "stop_served": return `${car}served ${describeStop([e.floor, e.dir, e.open])}`;

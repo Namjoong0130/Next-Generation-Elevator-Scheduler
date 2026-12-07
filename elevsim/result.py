@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import List, Optional, Union
 
 FORMAT = "elevsim-result"
-VERSION = 2   # 2: plans in frames, stop_served events, left_behind
+VERSION = 3   # 2: plans in frames, stop_served events, left_behind; 3: camera
 
 
 @dataclass
@@ -22,6 +22,7 @@ class RunResult:
     stop_log: List[list]
     frames: Optional[list] = None
     error: Optional[str] = None
+    camera: bool = True
     _metrics: Optional[dict] = field(default=None, repr=False)
 
     @property
@@ -47,6 +48,7 @@ class RunResult:
             "version": VERSION,
             "scenario": self.scenario,
             "algorithm": self.algorithm,
+            "camera": self.camera,
             "end_reason": self.end_reason,
             "error": self.error,
             "final_time": self.final_time,
@@ -54,7 +56,7 @@ class RunResult:
             "passengers": self.passengers,
             "elevator_stats": self.elevator_stats,
             "stop_log": self.stop_log,
-            "frames": self.frames,
+            "frames": _json_safe_frames(self.frames),
         }
 
     def save(self, path: Union[str, Path]) -> Path:
@@ -70,6 +72,9 @@ class RunResult:
             data = json.load(fh)
         if data.get("format") != FORMAT:
             raise ValueError(f"{path}: not an elevsim result file")
+        if not isinstance(data.get("version"), int) or not 1 <= data["version"] <= VERSION:
+            raise ValueError(f"{path}: result version {data.get('version')!r} is not supported "
+                             f"(this elevsim reads versions 1..{VERSION})")
         return cls(
             scenario=data["scenario"],
             algorithm=data["algorithm"],
@@ -80,8 +85,27 @@ class RunResult:
             stop_log=data["stop_log"],
             frames=data.get("frames"),
             error=data.get("error"),
+            camera=data.get("camera", False),
         )
 
     def __repr__(self) -> str:
-        return (f"RunResult({self.algorithm} on {self.scenario.get('name')}: {self.end_reason}, "
+        cam = "" if self.camera else ", no camera"
+        return (f"RunResult({self.algorithm}{cam} on {self.scenario.get('name')}: {self.end_reason}, "
                 f"t={self.final_time}, passengers={len(self.passengers)})")
+
+
+def _json_safe(obj):
+    """Debug data with NaN/Infinity replaced by None (browsers cannot parse NaN in JSON)."""
+    if isinstance(obj, float):
+        return obj if obj == obj and obj not in (float("inf"), float("-inf")) else None
+    if isinstance(obj, dict):
+        return {k: _json_safe(v) for k, v in obj.items()}
+    if isinstance(obj, (list, tuple)):
+        return [_json_safe(v) for v in obj]
+    return obj
+
+
+def _json_safe_frames(frames):
+    if frames is None:
+        return None
+    return [dict(f, debug=_json_safe(f["debug"])) if "debug" in f else f for f in frames]

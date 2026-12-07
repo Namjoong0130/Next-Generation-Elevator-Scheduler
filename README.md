@@ -12,11 +12,16 @@ The current problem formulation assumes that the library elevators operate using
 
 > The assumption that the library uses SCAN is based on our inference.
 
+A conventional elevator controller sees only its buttons, so it cannot tell how many people are waiting behind a lit
+hall button. We assume hall cameras that count the people waiting at each floor for each direction, and measure how
+much scheduling improves when the algorithm can use these counts.
+
 ## Research goals
 
 - Propose an elevator scheduling algorithm applicable to the POSTECH Library.
 - Compare the existing approach, an RL-based approach, and our proposed algorithm using the same system configuration and request data.
 - Consider different objectives for different situations, such as reducing waiting time or energy consumption.
+- Measure how much knowing the number of people waiting (from hall cameras) improves the results, compared with conventional controllers that see only the buttons.
 
 ## Scenarios
 
@@ -48,10 +53,11 @@ The current problem formulation assumes that the library elevators operate using
 
 ## Simulator
 
-The shared simulator (`elevsim/`), grader and replay viewer are specified in [docs/spec.md](docs/spec.md). It runs at
-button level: algorithms see lit hall and car buttons and each car's load, never the number of people waiting or their
-destinations before they board (`nᵢ` is used only by the simulator, for capacity). Each algorithm is a subclass of
-`elevsim.Algorithm` that edits each car's plan of stops; the simulator drives the cars.
+The shared simulator (`elevsim/`), grader and replay viewer are specified in [docs/spec.md](docs/spec.md). Algorithms
+see lit hall and car buttons, each car's load, and the number of people waiting at each floor for each direction (hall
+cameras), but never anyone's destination before they board. Running with `camera=False` (`--no-camera`) hides the
+waiting counts, as in a conventional controller. Each algorithm is a subclass of `elevsim.Algorithm` that edits each
+car's plan of stops; the simulator drives the cars.
 
 See [Algorithms/README.md](Algorithms/README.md) for the rules every algorithm file follows.
 
@@ -69,6 +75,7 @@ Command line (from the repository root):
 ```text
 python -m elevsim.run Scenarios/example.json Algorithms.fifo:Fifo --out runs/
 python -m elevsim.run Scenarios/example.json Algorithms.free_route_insertion:FreeRouteInsertion Algorithms.look_early_reversal:LookEarlyReversal --out runs/
+python -m elevsim.run Scenarios/example.json Algorithms.free_route_insertion:FreeRouteInsertion --no-camera --out runs/
 python -m elevsim.grader "runs/*.json" --csv runs/table.csv
 python -m elevsim.generate --floors 100 --elevators 2 --duration 3600 --rate 0.02 --pattern uniform --seed 1 --capacity 15 -o Scenarios/u1.json
 ```
@@ -84,8 +91,9 @@ Each request is `Rᵢ = (tᵢ, sᵢ, dᵢ, nᵢ)`:
 - `dᵢ`: destination floor
 - `nᵢ`: number of people waiting for the request
 
-Only the simulator knows `dᵢ` and `nᵢ`. As in a real elevator, an algorithm learns a destination only when the
-passenger has boarded and pressed a car button, and it never sees `nᵢ` (it sees how many people are in each car).
+The algorithm never sees the requests themselves. Hall cameras show how many people are waiting at each floor for each
+direction (the sum of `nᵢ` over the requests still waiting there). A destination `dᵢ` becomes known only when the
+passenger has boarded and pressed a car button.
 
 ## Initial system conditions
 

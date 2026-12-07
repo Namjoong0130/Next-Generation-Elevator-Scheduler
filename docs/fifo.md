@@ -33,16 +33,16 @@ The elevator problem differs in three ways:
 
 ## 3. What FIFO sees
 
-The input is the team format `R_i = (t_i, s_i, d_i, n_i)`, but the simulator keeps it hidden (spec section 5). Like a
-real controller, FIFO sees only:
+The input is the team format `R_i = (t_i, s_i, d_i, n_i)`, but the simulator does not pass it on (spec section 5).
+FIFO is a conventional baseline and uses only what a controller without hall cameras has:
 
-- **Hall calls:** a lit up/down button at a floor and the time it was pressed. If a second person arrives at a floor
-  whose button is already lit, nothing new is visible.
+- **Hall calls:** a lit up/down button at a floor and the time it was pressed.
 - **Car calls:** the floor buttons pressed inside each car. A destination is known only after the passenger boards.
 - **Car state and load:** position, doors, plan, number of people inside.
 
-So FIFO orders **button presses**, not people. The number of people (`n_i`) and destinations before boarding are never
-used. The simulator enforces the online rule: future calls are invisible.
+So FIFO orders **button presses**, not people. It ignores the number of people waiting (`ctx.waiting`, from the hall
+cameras), so it behaves the same with and without cameras. The simulator enforces the online rule: future calls are
+invisible.
 
 ## 4. Definition
 
@@ -88,14 +88,14 @@ class Fifo(Algorithm):
 | Which car gets the head call when several are free? | **Earliest arrival (`eta`), tie: lower id** / always car 0 / round-robin | For free cars `eta` is the travel time, so this is "nearest". It costs nothing |
 | What if no car is free? | **The call waits in the queue** / pre-assign to the car that will be free first | Pre-assigning is already a dispatching strategy, not plain FIFO |
 | Stop for other calls on the way? | **No** / yes, if same direction and there is room | "Yes" turns FIFO into collective control, close to SCAN/LOOK |
-| Who boards at the call floor? | **Everyone waiting there for that direction, up to capacity** | Not a choice: the button does not tell how many people there are, so the car takes whoever is there |
+| Who boards at the call floor? | **Everyone waiting there for that direction, up to capacity** | Not a choice: the car takes whoever is there |
 | Drop-off order | **Button press order** / nearest first | Nearest first would already be an optimization |
 | Idle behavior | **Stay at the last floor** / return to lobby | Parking strategies belong to our own algorithm (predictive parking) |
 
 ### Same floor, same direction
 
 Because FIFO sees buttons, everyone waiting behind one lit button is served by **one** stop: the first person's press
-puts the call in the queue, later arrivals at the same button are invisible, and they all board together when the car
+puts the call in the queue, later arrivals at the same button add nothing to it, and they all board together when the car
 opens. People who arrive while the doors are still open also board. This is the only "batching" FIFO does.
 
 ### Capacity

@@ -38,12 +38,14 @@ class Passenger:
 
 
 class Simulator:
-    def __init__(self, scenario, algorithm: Algorithm, record: bool = True):
+    def __init__(self, scenario, algorithm: Algorithm, record: bool = True, camera: bool = True):
         self.scenario: Scenario = load_scenario(scenario)
         sc = self.scenario
         self.tm = sc.time_model
         self.algorithm = algorithm
         self.record = record
+        # Hall cameras: algorithms see how many people wait at each floor for each direction (spec 5).
+        self.camera = camera
 
         self.time = 0
         self.done = False
@@ -59,6 +61,9 @@ class Simulator:
         self.capacity: Optional[int] = sc.capacity
         # (floor, dir) -> car that left people behind; they press again once its doors close
         self._repress: Dict[Tuple[int, str], int] = {}
+        # camera: places whose count changed in this phase, and the last count reported for each
+        self._count_changed: Dict[Tuple[int, str], None] = {}
+        self._count_reported: Dict[Tuple[int, str], int] = {}
 
         self.passengers: List[Passenger] = []
         for r in sc.requests:
@@ -100,6 +105,7 @@ class Simulator:
         while self._next_passenger < len(self.passengers) and self.passengers[self._next_passenger].t <= t:
             self._appear(self.passengers[self._next_passenger])
             self._next_passenger += 1
+        self._report_counts()
 
         # 2. decide
         ctx = self._build_context()
@@ -107,6 +113,8 @@ class Simulator:
             self._decide(ctx)
         except Exception:
             self.error = traceback.format_exc()
+            if self.record:                 # keep this tick's events (often the one that triggered the error)
+                self.frames.append(self._frame(ctx._debug))
             self._finish("algorithm_error")
             return
 
@@ -114,6 +122,7 @@ class Simulator:
         for i in range(len(self.cars)):
             self._drive(i)
         self._release_left_behind(after_decide=True)   # a full car left idle at their floor
+        self._report_counts()
 
         # 4. record
         if self.record:
@@ -136,6 +145,7 @@ class Simulator:
         return RunResult(
             scenario=self.scenario.to_dict(),
             algorithm=_algorithm_name(self.algorithm),
+            camera=self.camera,
             end_reason=self.end_reason,
             error=self.error,
             final_time=self.time,
@@ -173,9 +183,22 @@ class Simulator:
             p.left_behind += 1          # a full car is open right here: wait for it to leave
             if key not in self.hall_calls:
                 self._repress.setdefault(key, full_car)
-            return
-        if key not in self.hall_calls and key not in self._repress:
+        elif key not in self.hall_calls and key not in self._repress:
             self._press(key)
+        self._waiting_changed(key)
+
+    def _waiting_changed(self, key) -> None:
+        if self.camera:
+            self._count_changed[key] = None
+
+    def _report_counts(self) -> None:
+        """One ``waiting_changed`` event per place whose count differs from the last one reported."""
+        for key in self._count_changed:
+            count = len(self.waiting.get(key, ()))
+            if count != self._count_reported.get(key, 0):
+                self._count_reported[key] = count
+                self._emit(self.time, "waiting_changed", floor=key[0], dir=key[1], count=count)
+        self._count_changed.clear()
 
     def _press(self, key) -> None:
         self.hall_calls[key] = self.time
@@ -203,7 +226,9 @@ class Simulator:
             self._emit(self.time, "car_call_on", elevator=i, floor=p.d)
 
     def _build_context(self) -> Context:
-        halls = sorted((HallCall(f, d, since) for (f, d), since in self.hall_calls.items()),
+        counts = {k: len(ps) for k, ps in self.waiting.items() if ps} if self.camera else None
+        halls = sorted((HallCall(f, d, since, counts.get((f, d), 0) if counts is not None else None)
+                        for (f, d), since in self.hall_calls.items()),
                        key=lambda h: (h.since, h.floor, h.dir))
         return Context(
             time=self.time,
@@ -216,6 +241,7 @@ class Simulator:
             tm=self.tm,
             rng=self._rng,
             plans=[list(p) for p in self.plans],
+            waiting=counts,
         )
 
     def _decide(self, ctx: Context) -> None:
@@ -229,6 +255,8 @@ class Simulator:
                 alg.on_hall_call(ctx, ev["floor"], ev["dir"])
             elif kind == "hall_call_off":
                 alg.on_hall_call_cleared(ctx, ev["floor"], ev["dir"])
+            elif kind == "waiting_changed":
+                alg.on_waiting_changed(ctx, ev["floor"], ev["dir"], ev["count"])
             elif kind == "car_call_on":
                 alg.on_car_call(ctx, ctx.elevators[ev["elevator"]], ev["floor"])
             elif kind == "car_call_off":
@@ -301,6 +329,8 @@ class Simulator:
                 for p in left:
                     p.left_behind += 1
                 self._repress[key] = i
+            if queue[:room]:
+                self._waiting_changed(key)
 
     def _frame(self, debug) -> dict:
         tm = self.tm

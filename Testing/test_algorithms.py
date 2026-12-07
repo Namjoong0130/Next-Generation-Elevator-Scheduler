@@ -1,8 +1,9 @@
 """Common tests for every algorithm in Algorithms/, plus a few algorithm-specific ones.
 
 Every ``elevsim.Algorithm`` subclass defined in an ``Algorithms/*.py`` file is
-picked up automatically and must, on every standard scenario, finish without an
-error, deliver everyone and give the same result when run twice.
+picked up automatically and must, on every standard scenario, with and without
+hall cameras, finish without an error, deliver everyone and give the same result
+when run twice.
 """
 
 import importlib
@@ -57,9 +58,9 @@ class EveryAlgorithm(unittest.TestCase):
 
     def test_delivers_everyone(self):
         for alg_name, alg in ALGORITHMS.items():
-            for sc_name, sc in SCENARIOS:
-                with self.subTest(algorithm=alg_name, scenario=sc_name):
-                    r = run(alg, sc, record=False)
+            for (sc_name, sc), camera in [(s, c) for s in SCENARIOS for c in (True, False)]:
+                with self.subTest(algorithm=alg_name, scenario=sc_name, camera=camera):
+                    r = run(alg, sc, record=False, camera=camera)
                     self.assertIsNone(r.error)
                     self.assertEqual(r.end_reason, "done")
                     self.assertEqual(r.metrics()["undelivered"], 0)
@@ -92,6 +93,13 @@ class FreeRouteInsertionTests(unittest.TestCase):
         self.assertGreater(frame["cars"][0]["pos"], 40)
         # parking never opens the doors: every opening is a pickup at 50 or a drop-off at 1
         self.assertTrue(all(s[1:] in ([50, "down"], [1, None]) for s in r.stop_sequences()[0]))
+
+    def test_camera_serves_the_larger_group_first(self):
+        # Car at floor 10; one person at 5 and a group of 5 at 15, both 5 floors away.
+        sc = dict(scenario([[0, 5, 1, 1], [0, 15, 30, 5]], floors=40), start_floors=[10])
+        first = lambda camera: run(self.alg, sc, camera=camera).stop_sequences()[0][0][1:]
+        self.assertEqual(first(True), [15, "up"])
+        self.assertEqual(first(False), [5, "down"])     # without cameras both calls look like one person
 
     def test_unknown_parameter_is_rejected(self):
         with self.assertRaises(TypeError):

@@ -37,13 +37,18 @@ Run it with `python -m elevsim.run Scenarios/example.json Algorithms.scan:Scan`.
 
 Spec section 7 has the details. In short:
 
-- **Callbacks** for button and stop events: `on_init`, `on_hall_call`, `on_hall_call_cleared`, `on_car_call`,
-  `on_car_call_cleared`, `on_stop`, and `on_tick` every tick, after the events.
-- **What it sees:** what a real controller knows.
+- **Callbacks** for button, camera and stop events: `on_init`, `on_hall_call`, `on_hall_call_cleared`,
+  `on_waiting_changed`, `on_car_call`, `on_car_call_cleared`, `on_stop`, and `on_tick` every tick, after the events.
+- **What it sees:** what a real controller with hall cameras knows.
   - Lit hall buttons (`ctx.hall_calls`, with the time each was pressed).
+  - The number of people waiting at each floor for each direction (`ctx.waiting(floor, dir)`, `ctx.waiting_counts`,
+    `HallCall.waiting`).
   - For each car (`ctx.elevators`): its position, motion, doors, lit car buttons (`elev.car_calls`), number of
     people inside (`elev.load`, `elev.is_full`) and its plan.
-  - **Not** the number of people waiting, nor anyone's destination before they board.
+  - **Not** anyone's destination before they board.
+- **Without cameras** (`run(..., camera=False)` or `--no-camera`) the waiting counts are `None` and
+  `on_waiting_changed` is never called. The project compares both: an algorithm should still work when
+  `ctx.camera` is `False` (for example by counting one person per call).
 - **What it does:** edit each car's plan, an ordered list of stops (`elev.plan`). The simulator drives the car through
   it.
   - `Stop(floor, dir)` opens the doors with that lamp, so people going `dir` board.
@@ -86,11 +91,13 @@ J = α · Σ_pickups n·(w + ETA)^p  +  β · Σ_dropoffs n·ETA  +  γ · (D + 
 - `ETA` is the planned time until the stop (from `elev.route_times`).
 - `D` is the floors travelled, including a moving car's turnaround.
 - `S` is the number of door openings.
-- Buttons do not tell how many people are behind them, so a pickup counts `n = 1`. The car's load is split evenly
-  over its lit car buttons.
-- Plans whose simulated load exceeds the capacity score `+∞` and are never chosen.
+- A pickup's `n` is the number of people waiting there (`ctx.waiting`), or 1 without cameras. Riders' destinations
+  are unknown, so the car's load is split evenly over its lit car buttons.
+- Capacity check: a pickup reserves one place. New riders' destinations are unknown, and counting all `n` of them
+  until the end of the plan made cars look full and refuse calls (mean wait +21 ticks over 48 scenarios). A plan that
+  reaches a pickup with a full car scores `+∞` and is never chosen.
 
-**Steps** (whenever a button or stop event happened):
+**Steps** (whenever a button, camera or stop event happened):
 
 1. **Drop-offs:** each new car button gets a drop-off stop at the cheapest position in its own car.
 2. **Insert:** each new hall call goes to the elevator and position with the smallest increase in `J`.
@@ -132,8 +139,9 @@ Debug output: `cost` (total J), `pending` (calls that fit in no car yet), `evalu
 - **Early reversal:** a car heading away from the call may turn back to fetch it directly, picking up only that call
   on the way. This is chosen when it picks the call up sooner and is still cheapest after adding `reversal_penalty`.
 - **State:** the calls assigned to each car and any reversal in progress are kept between ticks.
-- **Unknown details:** a pickup counts one person. New riders' destinations are unknown until they press a button,
-  so the forecast counts them as riding until its end.
+- **People:** a pickup's cost counts the people waiting there (`ctx.waiting`), or one person without cameras. New
+  riders' destinations are unknown until they press a button, so the forecast counts them as riding until its end,
+  and a pickup reserves one place in the capacity check.
 
 | Parameter | Default | Meaning |
 | --- | --- | --- |

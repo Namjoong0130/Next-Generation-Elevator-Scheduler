@@ -1,6 +1,6 @@
 # Elevator Simulator & Grader Specification
 
-*Algorithm PBL2 Team 1. Draft v0.6 (plans)*
+*Algorithm PBL2 Team 1. Draft v0.7 (hall cameras)*
 
 This document defines the shared simulator, the interface that scheduling algorithms implement, the grader and the
 replay viewer. Every algorithm (FIFO, SCAN, LOOK, ours) runs on the same simulator with the same input, so the results
@@ -10,9 +10,10 @@ can be compared directly. Everything is written in Python and runs in a single p
 
 1. **Algorithms are swappable.** Every algorithm is a Python class that implements the `Algorithm` interface. No
    simulator code changes when an algorithm is added or replaced.
-2. **Algorithms see only what a real elevator controller sees:** lit buttons and car status, including how many people
-   are inside (a load sensor). They never see who the passengers are, the number of people waiting, destinations
-   before boarding, or future requests.
+2. **Algorithms see only what a real elevator controller with hall cameras sees:** lit buttons, car status including
+   how many people are inside (a load sensor), and how many people wait at each floor for each direction (a hall
+   camera). They never see who the passengers are, destinations before boarding, or future requests. A run can switch
+   the cameras off (`camera=False`) to model a conventional controller; the project measures how much the counts help.
 3. **The simulator owns time and physics.** Algorithms never command motors or doors. They give each car a **plan**
    (an ordered list of stops) and the simulator drives the car through it, the same way for every algorithm.
 4. **The simulation can become more accurate without changing algorithms.** Algorithms ask helpers for times and
@@ -85,9 +86,11 @@ docs/             # spec.md (this file), fifo.md
     same `t`, `s`, `d`.
 - Floors are numbered **1 to `num_floors`**.
 - Validation: `1 ≤ s, d ≤ num_floors`, `s ≠ d`, `n ≥ 1`, `t ≥ 0`, `T_floor ≥ 1`, `T_stop ≥ 1`, `capacity ≥ 1` (or
-  `null`). Invalid input raises an error before the run starts.
+  `null`). Unknown keys (for example a misspelled `capacity`) are an error too. Invalid input raises an error before
+  the run starts.
 - Requests are processed in order of `t`, and in file order when `t` is the same.
-- Defaults: `start_floors` all 1, `time_model` as below, `max_time` = last request time + 10000, `seed` 0.
+- Defaults: `start_floors` all 1, `time_model` as below, `max_time` (omitted or `null`) = last request time + 10000,
+  `seed` 0.
 - `max_time`: the simulation stops at this tick even if passengers remain. They count as unserved.
 - `seed`: seeds `ctx.rng` (Section 7.2), so algorithms that use randomness are reproducible.
 - `capacity`: people per car (integer ≥ 1). Omitted or `null` means unlimited. See 4.5 and 4.6.
@@ -197,7 +200,7 @@ When a car opens its doors at floor `f` with lamp `dir`:
 If two cars are open at the same floor with the same lamp, arriving passengers board the car with the lower id that
 has room.
 
-### 4.6 Passengers (hidden from algorithms)
+### 4.6 Passengers (only their number at each floor is visible)
 
 1. A passenger appears at `s` at time `t`.
 2. If a car is open at `s` with a matching lamp, they board at once (4.5, step 4).
@@ -224,17 +227,22 @@ to avoid stops where nobody can board. The result counts how many times each pas
 
 Passengers never give up and never switch cars.
 
+**Hall cameras.** With cameras on (the default), the number of people at each floor for each direction is visible to
+the algorithm (Section 5). It counts everyone standing there, including people left behind by a full car before they
+press again, and is reported with a `waiting_changed` event whenever it changes. With `camera=False` the count and the
+event are hidden; the passengers move exactly the same way.
+
 ### 4.7 Order of operations in one tick
 
 For each tick `t = 0, 1, 2, …`:
 
 1. **Arrivals:** passengers left behind by a full car that has left press the button again; then passengers with
-   `t_i = t` appear (4.6).
+   `t_i = t` appear (4.6). With cameras, one `waiting_changed` event follows for each place whose count changed.
 2. **Decide:** the simulator builds `ctx` for time `t` and calls the algorithm: one callback per event since the
    previous tick, in event order, then `on_tick`. The algorithm edits plans during these calls.
 3. **Drive:** the simulator takes the edited plans (checking them again) and drives every car along its plan (4.3).
    Doors opened now open at time `t`. Then people left behind by a full car that stays idle at their floor press the
-   button again (4.6).
+   button again (4.6), and, with cameras, `waiting_changed` reports the counts that boarding changed.
 4. **Record** the frame for time `t`.
 5. **Step:** every car advances from `t` to `t + 1`. A car with open doors counts down its door time and does not move.
    Otherwise it moves one floor per `T_floor` ticks toward its target.
@@ -267,17 +275,20 @@ The doors open in the same tick the car arrives, and the car leaves in the step 
 | Category | Visible | Not visible |
 |---|---|---|
 | Configuration | `num_floors`, `num_elevators`, start floors, `capacity` | Physics parameters (use helpers) |
-| Hall | Lit hall buttons: floor, direction, time pressed | Number of people waiting, their destinations, why a button was pressed again |
+| Hall | Lit hall buttons: floor, direction, time pressed. **Number of people waiting** at each floor for each direction (hall camera; hidden with `camera=False`) | Their destinations, which request each person came from |
 | Car | Position, floor, motion, state, lamp, target, plan, lit car buttons, **load** (number of people inside, as a load sensor would report) | Who is inside, where each rider goes beyond the lit buttons |
 | Time | Current tick | Future requests |
 
 Consequences:
 
-- If a second person arrives at a floor whose button is already lit, the algorithm learns nothing.
-- If a rider presses a car button that is already lit, the algorithm learns nothing.
-- `n_i` (group size) and `d_i` before boarding are **not** visible. `n_i` is used only by the simulator (for capacity).
-  A real elevator knows only its buttons and its load, and the algorithm gets the same.
-- When people are left behind by a full car, the algorithm sees only that the hall button lights up again.
+- The algorithm sees the number of people waiting, not the requests: a group of `n_i` people and `n_i` separate
+  arrivals at the same floor and direction look the same. Counts are per floor and direction, summed over requests.
+- `d_i` is **not** visible before boarding. A destination becomes known when a rider presses a car button; if that
+  button is already lit, the algorithm learns nothing.
+- With cameras, a second person arriving at a lit button raises the count (`waiting_changed`). Without cameras the
+  algorithm learns nothing, as with a conventional controller.
+- When people are left behind by a full car, the count stays above zero while the button is off; the button lights up
+  again once the car has left.
 
 **Enforcement.** The algorithm only receives `ctx`, which is rebuilt every tick from copies of the visible state.
 The only thing the simulator reads back is each `elev.plan`; changing anything else has no effect. Do not keep
@@ -291,6 +302,7 @@ deliberate access.
 |---|---|---|
 | `hall_call_on` | `floor`, `dir` | A hall button turns on |
 | `hall_call_off` | `floor`, `dir` | A hall button turns off (a car opened there with that lamp) |
+| `waiting_changed` | `floor`, `dir`, `count` | The number of people waiting there changed (people arrived or boarded). Cameras only |
 | `car_call_on` | `elevator`, `floor` | A car button turns on |
 | `car_call_off` | `elevator`, `floor` | A car button turns off (the car opened at that floor) |
 | `stop_served` | `elevator`, `floor`, `dir`, `open` | A stop was taken from the plan and served (4.3) |
@@ -309,9 +321,10 @@ All callbacks are optional.
 
 | Callback | Called when |
 |---|---|
-| `on_init(ctx)` | Once, before the first tick |
+| `on_init(ctx)` | Once, before the first tick (not called if the scenario has no requests: the run ends at t = 0) |
 | `on_hall_call(ctx, floor, dir)` | `hall_call_on` |
 | `on_hall_call_cleared(ctx, floor, dir)` | `hall_call_off` |
+| `on_waiting_changed(ctx, floor, dir, count)` | `waiting_changed` (cameras only) |
 | `on_car_call(ctx, elev, floor)` | `car_call_on` |
 | `on_car_call_cleared(ctx, elev, floor)` | `car_call_off` |
 | `on_stop(ctx, elev, stop)` | `stop_served` |
@@ -327,8 +340,12 @@ still, doors closed, empty plan).
 ctx.time                    current tick
 ctx.num_floors, ctx.num_elevators
 ctx.capacity                people per car, or None for unlimited
-ctx.hall_calls              list of HallCall(floor, dir, since), sorted by (since, floor)
+ctx.hall_calls              list of HallCall(floor, dir, since, waiting), sorted by (since, floor)
+                            waiting: people there (None without cameras)
 ctx.has_hall_call(floor, dir)
+ctx.camera                  True when the hall cameras are on
+ctx.waiting(floor, dir)     people waiting there (0 if nobody), or None without cameras
+ctx.waiting_counts          {(floor, dir): people} for every place with someone waiting, or None without cameras
 ctx.elevators               list of ElevatorView
 ctx.rng                     random.Random seeded from the scenario seed
 ctx.debug(obj)              attach JSON-serializable debug data to this tick's frame
@@ -354,8 +371,9 @@ Constants: `UP = "up"`, `DOWN = "down"`. `None` means no direction.
   plan stores them as `Stop`, so reading it always gives `Stop` objects.
 - The algorithm may keep its own bookkeeping (queues, assignments), but the car's plan lives in the simulator: read it
   from `elev.plan` every tick. A `Plan` belongs to one tick: once the simulator has taken it, every edit (including
-  `elev.plan = ...` on an old view) raises `RuntimeError` at that line, which ends the run as `algorithm_error`.
-  Reading an old plan is allowed but shows old data.
+  `elev.plan = ...` on an old view) raises `RuntimeError` at that line, which ends the run as `algorithm_error`. The
+  same holds for a plan replaced by `elev.plan = ...` in the same tick (edits to it would be lost). Reading an old
+  plan is allowed but shows old data.
 - Physical state (`position`, `motion`, `target`, doors) is the state at the start of the tick. `state`, `is_idle` and
   `is_moving` also look at the plan **as it is now**, so a car becomes `moving` (not free) as soon as a stop is
   added to it in this tick.
@@ -389,7 +407,8 @@ state now, has the plan `stops`, driven exactly as in 4.3:
 
 - `arrive`: tick at which the car is halted at the stop's floor (and the doors open, for an opening stop).
 - `depart`: tick at which the car is halted with the doors closed, ready to leave (`arrive + T_stop` for an opening
-  stop, `arrive` for a non-opening stop).
+  stop, `arrive` for a non-opening stop). If the doors are already open at that floor, the car cannot leave before
+  they close, so `depart` is that closing tick for either kind of stop.
 - Consecutive stops at the same floor that can be served by one opening (same lamp, or no lamp, or not opening) are
   merged and share their times. A following stop at the same floor that needs a different lamp reopens the doors one
   tick later.
@@ -444,6 +463,8 @@ same = RunResult.load("runs/example__fifo.json")
 ```
 
 - `scenario` can be a file path, a dict, or a `Scenario` object.
+- `run(..., camera=False)` hides the waiting counts (Section 5), to compare against a conventional controller. The
+  result records it in `result.camera`.
 - `run(..., record=False)` skips per-tick frames. Metrics still work, but the viewer needs frames. Use it for
   parameter sweeps and RL training.
 - If the algorithm raises, `run` returns a result with `end_reason = "algorithm_error"` and the traceback in
@@ -454,7 +475,7 @@ same = RunResult.load("runs/example__fifo.json")
 ```python
 from elevsim.simulator import Simulator
 
-sim = Simulator(scenario, agent, record=False)
+sim = Simulator(scenario, agent, record=False)   # camera=False hides the waiting counts
 while not sim.done:
     sim.step()                        # one tick, including the algorithm's callbacks
 result = sim.result()
@@ -466,13 +487,14 @@ must be built from `ctx` only**, so that the trained policy can run as a normal 
 ### 8.3 Command line
 
 ```text
-python -m elevsim.run Scenarios/example.json Algorithms.fifo:Fifo [more algorithms] --out runs/
+python -m elevsim.run Scenarios/example.json Algorithms.fifo:Fifo [more algorithms] --out runs/ [--no-camera]
 python -m elevsim.grader runs/*.json [--csv table.csv]
 python -m elevsim.generate --floors 100 --elevators 2 --duration 3600 --rate 0.05 --pattern uniform --seed 1 -o Scenarios/u1.json
 ```
 
 `elevsim.run` runs every algorithm on the scenario, prints a comparison table and saves each result as
-`<out>/<scenario>__<Algorithm>.json`.
+`<out>/<scenario>__<Algorithm>.json` (`__nocam` is added with `--no-camera`; a repeated algorithm name gets `-2`,
+`-3`, ... instead of overwriting). The exit code is 1 if any run ended in `algorithm_error`.
 
 ### 8.4 Result file
 
@@ -480,15 +502,18 @@ A saved `RunResult` is one JSON file:
 
 | Key | Contents |
 |---|---|
-| `format` | `"elevsim-result"`, `version` (2; version 1 files had commands instead of plans and still open in the viewer) |
+| `format` | `"elevsim-result"`, `version` (3; version 1 files had commands instead of plans and still open in the viewer) |
 | `scenario` | The full scenario |
 | `algorithm` | Algorithm name |
+| `camera` | Whether the waiting counts were visible (files before version 3: `false`) |
 | `end_reason`, `error`, `final_time` | How the run ended (`done`, `max_time`, `algorithm_error`) |
 | `passengers` | One record per passenger: `id, t, s, d, board, alight, car, left_behind` |
 | `elevator_stats` | Per car: floors travelled, stops, reversals |
 | `stop_log` | Per car: `[time, floor, dir]` for every door opening |
 | `metrics` | Metrics at save time (for convenience) |
-| `frames` | One per tick (if recorded): cars (with their plans), hall calls, waiting counts, events, debug |
+| `frames` | One per tick (if recorded): cars (with their plans), hall calls, waiting counts, events, debug (NaN and infinities saved as `null`) |
+
+`RunResult.load` rejects files that are not `elevsim-result` or whose `version` is newer than this elevsim.
 
 ## 9. Grader
 
@@ -517,7 +542,7 @@ Undelivered passengers are reported separately; a run with any of them should no
 
 ### 9.3 Output
 
-- A comparison table (one row per run) printed to the console and optionally saved as CSV.
+- A comparison table (one row per run, with a `camera` column) printed to the console and optionally saved as CSV.
 - The **stop sequence** of each elevator, `[(time, floor, dir), …]` (`stop_log`). This is the "array of scheduled
   results" from the team's original format.
 - Scenario-specific score functions (e.g. weighting wait time against energy) are not fixed yet. They will be added once
@@ -533,8 +558,8 @@ Undelivered passengers are reported separately; a run with any of them should no
 
 It shows the building (floors, hall buttons, number of people waiting), each car (position, doors, lamp, riders, car
 buttons; a full car has a red outline), the events of the current tick, every car's plan, the algorithm's debug data,
-and the run's metrics. The number of people waiting at each floor is shown in the viewer but hidden from algorithms;
-the number of riders is visible to both (`elev.load`).
+and the run's metrics. The number of people waiting at each floor and the number of riders are visible to the
+algorithm too (`ctx.waiting`, `elev.load`), unless the run was made without cameras.
 
 ## 11. Planned extensions (algorithms do not change)
 

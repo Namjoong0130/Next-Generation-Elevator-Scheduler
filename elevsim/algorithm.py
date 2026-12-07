@@ -12,7 +12,7 @@ car through it (spec section 4.3).
 from __future__ import annotations
 
 import random
-from typing import Iterable, List, NamedTuple, Optional
+from typing import Dict, Iterable, List, NamedTuple, Optional, Tuple
 
 from . import physics
 from .physics import DOWN, UP, CarState, Stop, StopTime, TimeModel
@@ -25,6 +25,8 @@ class HallCall(NamedTuple):
     floor: int
     dir: str
     since: int
+    #: People waiting there for this direction (from the hall camera), or None without cameras.
+    waiting: Optional[int] = None
 
 
 def check_stop(value, num_floors: int) -> Stop:
@@ -64,8 +66,8 @@ class Plan(list):
 
     def _guard(self) -> None:
         if self._expired:
-            raise RuntimeError(f"this plan is from tick {self._tick} and is no longer used; "
-                               f"read elev.plan again in this tick")
+            raise RuntimeError(f"this plan (tick {self._tick}) is no longer used: it was replaced or its tick "
+                               f"is over; read elev.plan again")
 
     def _check(self, value) -> Stop:
         self._guard()
@@ -176,7 +178,11 @@ class ElevatorView:
     @plan.setter
     def plan(self, stops: Iterable) -> None:
         self._plan._guard()
-        self._plan = Plan(stops, self._ctx.num_floors, self._ctx.time)
+        if stops is self._plan:           # e.g. ``elev.plan += [...]``
+            return
+        new = Plan(stops, self._ctx.num_floors, self._ctx.time)
+        self._plan._expired = True        # edits to the replaced plan would be lost, so they raise
+        self._plan = new
 
     # ---- state
     @property
@@ -259,7 +265,8 @@ class Context:
     def __init__(self, time: int, num_floors: int, cars: List[CarState], car_calls: List[Iterable[int]],
                  hall_calls: List[HallCall], tm: TimeModel, rng: random.Random,
                  loads: Optional[List[int]] = None, capacity: Optional[int] = None,
-                 plans: Optional[List[Iterable]] = None):
+                 plans: Optional[List[Iterable]] = None,
+                 waiting: Optional[Dict[Tuple[int, str], int]] = None):
         self.time = time
         self.num_floors = num_floors
         self.num_elevators = len(cars)
@@ -270,6 +277,9 @@ class Context:
         self._tm = tm
         self._debug = None
         self._hall_set = {(h.floor, h.dir) for h in hall_calls}
+        #: True when hall cameras report how many people wait (spec 5).
+        self.camera = waiting is not None
+        self._waiting = waiting
         loads = loads or [0] * len(cars)
         plans = plans or [()] * len(cars)
         self.elevators = [ElevatorView(i, car, car_calls[i], self, loads[i], plans[i])
@@ -282,6 +292,21 @@ class Context:
 
     def has_hall_call(self, floor: int, dir: str) -> bool:
         return (floor, dir) in self._hall_set
+
+    def waiting(self, floor: int, dir: str) -> Optional[int]:
+        """People waiting at ``floor`` to go ``dir`` (hall camera), or None without cameras.
+
+        Counts everyone standing there, also people left behind by a full car before
+        they press the button again.
+        """
+        if self._waiting is None:
+            return None
+        return self._waiting.get((floor, dir), 0)
+
+    @property
+    def waiting_counts(self) -> Optional[Dict[Tuple[int, str], int]]:
+        """``{(floor, dir): people}`` for every place where someone waits, or None without cameras."""
+        return None if self._waiting is None else dict(self._waiting)
 
     def travel_time(self, a: int, b: int) -> int:
         """Ticks to travel from a halt at floor ``a`` to a halt at floor ``b``."""
@@ -305,6 +330,7 @@ class Algorithm:
     def on_init(self, ctx: Context) -> None: ...
     def on_hall_call(self, ctx: Context, floor: int, dir: str) -> None: ...
     def on_hall_call_cleared(self, ctx: Context, floor: int, dir: str) -> None: ...
+    def on_waiting_changed(self, ctx: Context, floor: int, dir: str, count: int) -> None: ...
     def on_car_call(self, ctx: Context, elev: ElevatorView, floor: int) -> None: ...
     def on_car_call_cleared(self, ctx: Context, elev: ElevatorView, floor: int) -> None: ...
     def on_stop(self, ctx: Context, elev: ElevatorView, stop: Stop) -> None: ...

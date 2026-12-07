@@ -45,6 +45,7 @@ def compute_metrics(result, long_wait: int = 60) -> dict:
 
     m = {
         "algorithm": result.algorithm,
+        "camera": getattr(result, "camera", False),
         "scenario": result.scenario.get("name"),
         "end_reason": result.end_reason,
         "passengers": len(passengers),
@@ -64,7 +65,7 @@ def compute_metrics(result, long_wait: int = 60) -> dict:
 
 
 TABLE_COLUMNS = [
-    ("algorithm", "algorithm"), ("scenario", "scenario"), ("end", "end_reason"),
+    ("algorithm", "algorithm"), ("camera", "camera"), ("scenario", "scenario"), ("end", "end_reason"),
     ("delivered", "delivered"), ("undeliv", "undelivered"),
     ("wait avg", "wait_mean"), ("wait p95", "wait_p95"), ("wait max", "wait_max"),
     ("journey avg", "journey_mean"), ("journey p95", "journey_p95"),
@@ -74,6 +75,8 @@ TABLE_COLUMNS = [
 
 
 def _fmt(v) -> str:
+    if isinstance(v, bool):
+        return "yes" if v else "no"
     if isinstance(v, float):
         if v != v:
             return "-"
@@ -89,7 +92,7 @@ def format_table(rows: Iterable[dict]) -> str:
     lines = ["  ".join(h.ljust(w) for h, w in zip(header, widths)),
              "  ".join("-" * w for w in widths)]
     for row in body:
-        lines.append("  ".join(c.rjust(w) if i >= 3 else c.ljust(w) for i, (c, w) in enumerate(zip(row, widths))))
+        lines.append("  ".join(c.rjust(w) if i >= 4 else c.ljust(w) for i, (c, w) in enumerate(zip(row, widths))))
     return "\n".join(lines)
 
 

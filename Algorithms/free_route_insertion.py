@@ -13,9 +13,12 @@ Score of one car's plan (as in the original)::
 
     J = alpha * sum_pickups n * (w + ETA)^p  +  beta * sum_dropoffs n * ETA  +  gamma * (D + kappa * S)
 
-Buttons do not tell how many people wait or where they go, so a pickup counts
-``n = 1`` and the car's load is split evenly over its lit car buttons. A plan
-whose simulated load exceeds the capacity is never chosen.
+``n`` of a pickup is the number of people the hall camera sees waiting there
+(1 if the run has no cameras). Where riders go is unknown until they press a car
+button, so the car's load is split evenly over its lit car buttons, and in the
+capacity check a pickup reserves one place: counting all ``n`` new riders until
+the end of the plan (their destinations are unknown) makes a car look full and
+refuse calls. A plan that reaches a pickup with a full car is never chosen.
 
 Steps on every change: add a drop-off for every new car button (cheapest
 position in that car), insert new hall calls (cheapest car and position),
@@ -74,6 +77,9 @@ class FreeRouteInsertion(Algorithm):
     def on_hall_call_cleared(self, ctx, floor, dir):
         self.dirty = True
 
+    def on_waiting_changed(self, ctx, floor, dir, count):
+        self.dirty = True
+
     def on_car_call(self, ctx, elev, floor):
         self.dirty = True
 
@@ -100,9 +106,9 @@ class FreeRouteInsertion(Algorithm):
                 left.add(s.floor)
                 load -= share[s.floor]
             if is_pickup(s):
-                load += 1
-                if load > cap:
+                if load >= cap:
                     return INF, 0
+                load += 1                       # one place per pickup (see the module docstring)
 
         times = e.route_times(plan)
         now = ctx.time
@@ -112,12 +118,16 @@ class FreeRouteInsertion(Algorithm):
             eta = t.arrive - now
             if is_pickup(s):
                 w = now - self.since.get((s.floor, s.dir), now)
-                wait += max(w + eta, 0) ** prm.p
+                wait += self.people(s) * max(w + eta, 0) ** prm.p
             if s.open and s.floor in share and s.floor not in dropped:
                 dropped.add(s.floor)
                 ride += share[s.floor] * eta
         dist, stops = self.distance(e, plan)
         return prm.alpha * wait + prm.beta * ride + prm.gamma * (dist + prm.kappa * stops), stops
+
+    def people(self, s: Stop) -> int:
+        """People waiting at pickup ``s`` (hall camera), 1 without cameras."""
+        return self.ctx.waiting(s.floor, s.dir) or 1
 
     def distance(self, e, plan: List[Stop]) -> Tuple[float, int]:
         """Floors travelled and door openings along ``plan``."""

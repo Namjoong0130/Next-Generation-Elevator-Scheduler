@@ -416,7 +416,7 @@ class Hoarder(Algorithm):
 def test_editing_a_plan_from_an_earlier_tick_raises(edit):
     result = run(Hoarder(edit), one_car(5))
     assert result.end_reason == "algorithm_error" and result.final_time == 1
-    assert "RuntimeError: this plan is from tick 0" in result.error
+    assert "RuntimeError: this plan (tick 0) is no longer used" in result.error
 
 
 def test_reading_an_old_plan_is_allowed():
@@ -433,3 +433,139 @@ def test_reading_an_old_plan_is_allowed():
     r = Reader()
     assert run(r, one_car(3)).end_reason == "max_time"
     assert r.seen == ([Stop(3)], 1, True)
+
+
+# --------------------------------------------------------------------------- hall cameras (waiting counts)
+
+
+class CountProbe(Algorithm):
+    """Sends the car to floor 5 UP at t=2 and records what the cameras report."""
+
+    def __init__(self):
+        self.events, self.seen = [], {}
+
+    def on_waiting_changed(self, ctx, floor, dir, count):
+        self.events.append((ctx.time, floor, dir, count))
+
+    def on_tick(self, ctx):
+        if ctx.time == 2:
+            ctx.elevators[0].plan.add(5, UP)
+        self.seen[ctx.time] = (ctx.camera, ctx.waiting(5, UP), [tuple(h) for h in ctx.hall_calls],
+                               ctx.waiting_counts)
+
+
+def camera_scenario():
+    # 1 person at t=0 and a group of 2 at t=1, all at floor 5 going up; the car takes 2
+    return {"name": "camera", "num_floors": 10, "num_elevators": 1, "time_model": {"T_floor": 1, "T_stop": 2},
+            "capacity": 2, "max_time": 12, "requests": [[0, 5, 9, 1], [1, 5, 9, 2]]}
+
+
+def test_camera_reports_people_waiting():
+    probe = CountProbe()
+    result = run(probe, camera_scenario())
+    assert result.camera and result.metrics()["camera"] is True
+    assert probe.seen[0] == (True, 1, [(5, UP, 0, 1)], {(5, UP): 1})
+    assert probe.seen[1] == (True, 3, [(5, UP, 0, 3)], {(5, UP): 3})     # a group of 2 joined the lit button
+    # the car opens at t=6 and takes 2: the one left behind is still counted while the button is off
+    assert probe.seen[7] == (True, 1, [], {(5, UP): 1})
+    assert probe.seen[9][2] == [(5, UP, 8, 1)]                           # pressed again once the car left
+    # one event per change: the group of 2 is reported once, as 3
+    assert probe.events == [(0, 5, UP, 1), (1, 5, UP, 3), (7, 5, UP, 1)]
+
+
+def test_without_camera_counts_are_hidden():
+    probe = CountProbe()
+    result = run(probe, camera_scenario(), camera=False)
+    assert not result.camera and result.metrics()["camera"] is False
+    assert probe.seen[1] == (False, None, [(5, UP, 0, None)], None)
+    assert probe.events == []
+    # the people still move exactly the same way
+    assert result.passengers == run(CountProbe(), camera_scenario()).passengers
+
+
+def test_count_drops_to_zero_when_everyone_boards():
+    probe = CountProbe()
+    run(probe, dict(camera_scenario(), capacity=None))
+    assert probe.events[-1] == (7, 5, UP, 0)
+    assert probe.seen[7][1] == 0 and probe.seen[7][3] == {}
+
+
+def test_camera_flag_is_saved(tmp_path):
+    for camera in (True, False):
+        path = run(Fifo, example(), camera=camera).save(tmp_path / f"r{camera}.json")
+        assert RunResult.load(path).camera is camera
+
+
+# ---------------------------------------------------------------- review fixes
+
+class Replacer(Algorithm):
+    """Replaces the plan, then edits the old one in the same tick."""
+
+    def on_tick(self, ctx):
+        e = ctx.elevators[0]
+        old = e.plan
+        e.plan = [Stop(2)]
+        old.append(3)
+
+
+def test_editing_a_replaced_plan_raises():
+    result = run(Replacer, one_car())
+    assert result.end_reason == "algorithm_error" and "is no longer used" in result.error
+
+
+class Appender(Algorithm):
+    def on_tick(self, ctx):
+        e = ctx.elevators[0]
+        if ctx.time == 0:
+            e.plan += [Stop(3)]                   # get, extend in place, set back the same object
+            e.plan += [Stop(5)]
+
+
+def test_plan_augmented_assignment_still_works():
+    result = run(Appender, one_car())
+    assert [s[1] for s in result.stop_log[0][:2]] == [3, 5]
+
+
+class Crasher(Algorithm):
+    def on_hall_call(self, ctx, floor, dir):
+        raise ValueError("boom")
+
+
+def test_the_tick_with_the_error_is_recorded():
+    result = run(Crasher, example())
+    assert result.end_reason == "algorithm_error"
+    assert any(e["type"] == "hall_call_on" for f in result.frames for e in f["events"])
+
+
+class NanDebug(Algorithm):
+    def on_tick(self, ctx):
+        ctx.debug({"x": float("nan"), "y": [float("inf"), 1.5]})
+
+
+def test_debug_nan_is_saved_as_null(tmp_path):
+    import json
+    path = run(NanDebug, one_car(3)).save(tmp_path / "r.json")
+    data = json.loads(path.read_text(encoding="utf-8"), parse_constant=lambda c: pytest.fail(f"{c} in file"))
+    assert data["frames"][0]["debug"] == {"x": None, "y": [None, 1.5]}
+
+
+def test_scenario_rejects_unknown_keys_and_zero_max_time():
+    with pytest.raises(ValueError, match="unknown keys"):
+        run(Fifo, dict(one_car(), capcity=2))
+    with pytest.raises(ValueError, match="unknown time_model keys"):
+        run(Fifo, dict(one_car(), time_model={"T_flor": 1}))
+    with pytest.raises(ValueError, match="max_time"):
+        run(Fifo, dict(one_car(), max_time=0))
+    sc = dict(one_car())
+    del sc["max_time"]
+    assert run(Fifo, sc).scenario["max_time"] == 10000 + max(r[0] for r in sc["requests"])
+
+
+def test_load_rejects_newer_result_versions(tmp_path):
+    import json
+    path = run(Fifo, example()).save(tmp_path / "r.json")
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data["version"] = 99
+    path.write_text(json.dumps(data), encoding="utf-8")
+    with pytest.raises(ValueError, match="version 99"):
+        RunResult.load(path)
