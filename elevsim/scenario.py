@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import List, NamedTuple, Optional, Union
 
-from .physics import TimeModel
+from .physics import RealisticTimeModel, TimeModel, time_model_from_dict
 
 
 class Request(NamedTuple):
@@ -24,7 +24,7 @@ class Scenario:
     requests: List[Request]
     name: str = "scenario"
     start_floors: List[int] = field(default_factory=list)
-    time_model: TimeModel = field(default_factory=TimeModel)
+    time_model: Union[TimeModel, RealisticTimeModel] = field(default_factory=TimeModel)
     max_time: Optional[int] = None   # None = last request time + 10000
     seed: int = 0
     capacity: Optional[int] = None   # people per car; None = unlimited
@@ -48,9 +48,8 @@ class Scenario:
         check(len(self.start_floors) == self.num_elevators, "start_floors must have one entry per elevator")
         for f in self.start_floors:
             check(_is_int(f) and 1 <= f <= self.num_floors, f"start floor {f} out of range")
-        tm = self.time_model
-        check(_is_int(tm.T_floor) and tm.T_floor >= 1, "T_floor must be an integer >= 1")
-        check(_is_int(tm.T_stop) and tm.T_stop >= 1, "T_stop must be an integer >= 1")
+        for msg in self.time_model.errors(self.num_floors):
+            check(False, msg)
         check(_is_int(self.max_time) and self.max_time >= 1, "max_time must be a positive integer")
         check(self.capacity is None or (_is_int(self.capacity) and self.capacity >= 1),
               "capacity must be null or an integer >= 1")
@@ -71,16 +70,16 @@ class Scenario:
         unknown = sorted(set(data) - cls.KEYS)
         if unknown:
             raise ValueError(f"scenario {data.get('name', 'scenario')!r}: unknown keys {unknown}")
-        tm = data.get("time_model") or {}
-        unknown = sorted(set(tm) - {"T_floor", "T_stop"})
-        if unknown:
-            raise ValueError(f"scenario {data.get('name', 'scenario')!r}: unknown time_model keys {unknown}")
+        try:
+            tm = time_model_from_dict(data.get("time_model"))
+        except (ValueError, TypeError) as e:
+            raise ValueError(f"scenario {data.get('name', 'scenario')!r}: {e}") from None
         return cls(
             name=data.get("name", "scenario"),
             num_floors=data["num_floors"],
             num_elevators=data["num_elevators"],
             start_floors=list(data.get("start_floors") or []),
-            time_model=TimeModel(T_floor=tm.get("T_floor", 1), T_stop=tm.get("T_stop", 2)),
+            time_model=tm,
             max_time=data.get("max_time"),
             seed=data.get("seed", 0),
             capacity=data.get("capacity"),
@@ -93,7 +92,7 @@ class Scenario:
             "num_floors": self.num_floors,
             "num_elevators": self.num_elevators,
             "start_floors": list(self.start_floors),
-            "time_model": {"T_floor": self.time_model.T_floor, "T_stop": self.time_model.T_stop},
+            "time_model": self.time_model.to_dict(),
             "max_time": self.max_time,
             "seed": self.seed,
             "capacity": self.capacity,

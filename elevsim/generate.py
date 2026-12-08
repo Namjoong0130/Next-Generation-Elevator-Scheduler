@@ -16,7 +16,7 @@ import argparse
 import random
 import sys
 
-from .physics import TimeModel
+from .physics import RealisticTimeModel, TimeModel
 from .scenario import Scenario
 
 PATTERNS = ("uniform", "up_peak", "down_peak", "lunch")
@@ -24,8 +24,11 @@ PATTERNS = ("uniform", "up_peak", "down_peak", "lunch")
 
 def generate(num_floors: int, num_elevators: int, duration: int, rate: float, pattern: str = "uniform",
              seed: int = 0, lobby: int = 1, max_group: int = 1, T_floor: int = 1, T_stop: int = 2,
-             name: str = None, capacity: int = None) -> Scenario:
-    """Poisson arrivals with ``rate`` requests per tick over ``[0, duration)``."""
+             name: str = None, capacity: int = None, time_model=None) -> Scenario:
+    """Poisson arrivals with ``rate`` requests per tick over ``[0, duration)``.
+
+    ``time_model`` (a TimeModel or RealisticTimeModel) replaces ``T_floor`` / ``T_stop`` when given.
+    """
     if pattern not in PATTERNS:
         raise ValueError(f"pattern must be one of {PATTERNS}")
     rng = random.Random(seed)
@@ -61,7 +64,7 @@ def generate(num_floors: int, num_elevators: int, duration: int, rate: float, pa
         num_elevators=num_elevators,
         requests=requests,
         start_floors=[lobby] * num_elevators,
-        time_model=TimeModel(T_floor, T_stop),
+        time_model=time_model if time_model is not None else TimeModel(T_floor, T_stop),
         seed=seed,
         capacity=capacity,
     )
@@ -80,13 +83,22 @@ def main(argv=None) -> int:
     ap.add_argument("--t-floor", type=int, default=1)
     ap.add_argument("--t-stop", type=int, default=2)
     ap.add_argument("--capacity", type=int, default=None, help="people per car (default: unlimited)")
+    ap.add_argument("--realistic", action="store_true",
+                    help="realistic time model with default values (docs/physics.md) instead of --t-floor/--t-stop")
+    ap.add_argument("--tick-seconds", type=float, default=None,
+                    help="seconds per tick (default: 1 for the simple model, 0.5 for --realistic)")
     ap.add_argument("--name")
     ap.add_argument("-o", "--out", required=True)
     args = ap.parse_args(argv)
 
+    tm = None
+    if args.realistic:
+        tm = RealisticTimeModel() if args.tick_seconds is None else RealisticTimeModel(tick_seconds=args.tick_seconds)
+    elif args.tick_seconds is not None:
+        tm = TimeModel(args.t_floor, args.t_stop, args.tick_seconds)
     sc = generate(args.floors, args.elevators, args.duration, args.rate, args.pattern, args.seed,
                   args.lobby, args.max_group, args.t_floor, args.t_stop, args.name,
-                  args.capacity)
+                  args.capacity, tm)
     sc.save(args.out)
     print(f"{args.out}: {len(sc.requests)} requests, {sum(r.n for r in sc.requests)} passengers")
     return 0

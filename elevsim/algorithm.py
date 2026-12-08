@@ -309,11 +309,12 @@ class Context:
         return None if self._waiting is None else dict(self._waiting)
 
     def travel_time(self, a: int, b: int) -> int:
-        """Ticks to travel from a halt at floor ``a`` to a halt at floor ``b``."""
-        return abs(self._tm.units(a) - self._tm.units(b))
+        """Ticks to travel from a halt at floor ``a`` to a halt at floor ``b`` (with acceleration and braking
+        in the realistic model)."""
+        return self._tm.travel_ticks(a, b)
 
     def stop_duration(self) -> int:
-        """Ticks the doors stay open after one opening."""
+        """Ticks the doors stay open after one opening (opening, dwell and closing in the realistic model)."""
         return self._tm.T_stop
 
     def debug(self, obj) -> None:

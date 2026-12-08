@@ -133,7 +133,7 @@ class Simulator:
         for i, car in enumerate(self.cars):
             res = physics.advance(car, self.tm)
             if res.moved:
-                self.stats[i]["floors_travelled"] += res.moved / self.tm.T_floor
+                self.stats[i]["floors_travelled"] += res.floors
             if res.started:
                 if self._last_dir[i] == -car.motion:
                     self.stats[i]["reversals"] += 1
@@ -346,6 +346,8 @@ class Simulator:
                 "riders": len(self.riders[i]),
                 "plan": [[st.floor, st.dir, st.open] for st in self.plans[i]],
             })
+            if physics.is_realistic(tm):
+                cars[-1]["speed"] = round(physics.speed(c, tm), 4)   # m/s
         frame = {
             "t": self.time,
             "cars": cars,
