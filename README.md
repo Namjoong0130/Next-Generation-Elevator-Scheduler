@@ -59,6 +59,11 @@ cameras), but never anyone's destination before they board. Running with `camera
 waiting counts, as in a conventional controller. Each algorithm is a subclass of `elevsim.Algorithm` that edits each
 car's plan of stops; the simulator drives the cars.
 
+Each scenario picks a time model: the default simple model (one floor per `T_floor` ticks, no acceleration) or a
+realistic one with floor heights in metres, acceleration, maximum speed, braking distance and door times in seconds
+(`"time_model": {"kind": "realistic", ...}`). See [docs/physics.md](docs/physics.md) for its parameters, default
+values and sources. `python -m elevsim.generate ... --realistic` writes a scenario that uses it.
+
 See [Algorithms/README.md](Algorithms/README.md) for the rules every algorithm file follows.
 
 ```python
