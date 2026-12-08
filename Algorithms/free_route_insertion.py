@@ -59,6 +59,28 @@ def is_pickup(s: Stop) -> bool:
 
 class FreeRouteInsertion(Algorithm):
     name = "FreeRouteInsertion"
+    # Shown in the viewer's Live tab (parameter window). Not used by the algorithm itself.
+    live_params = {
+        "alpha": {"default": Params.alpha, "min": 0, "symbol": "α", "help": "Weight of the waiting cost"},
+        "beta": {"default": Params.beta, "min": 0, "symbol": "β", "help": "Weight of the in-car delay cost"},
+        "gamma": {"default": Params.gamma, "min": 0, "symbol": "γ", "help": "Weight of the energy cost"},
+        "p": {"default": Params.p, "min": 1, "symbol": "p",
+              "help": "Exponent on each waiting time: larger p makes long waits count much more (fairness)"},
+        "kappa": {"default": Params.kappa, "min": 0, "symbol": "κ",
+                  "help": "Energy of one stop, in floors: larger κ avoids extra stops"},
+    }
+    live_formula = {
+        "terms": [
+            {"expr": "{alpha} · Σ n·(w + ETA)^{p}", "label": "Waiting cost"},
+            {"expr": "{beta} · Σ m·ETA", "label": "In-car delay cost"},
+            {"expr": "{gamma} · (D + {kappa}·S)", "label": "Energy cost"},
+        ],
+        "notes": [
+            "n: people waiting at a hall call (camera), w: time since its button was pressed",
+            "ETA: time until the car opens there, m: riders getting off at a lit car button (estimated)",
+            "D: floors travelled, S: door openings",
+        ],
+    }
 
     def __init__(self, **params):
         self.prm = Params(**params)

@@ -9,6 +9,11 @@ Patterns:
     down_peak  80% of trips end at the lobby (evening)
     lunch      40% to the lobby, 40% from the lobby, 20% between other floors
 
+POSTECH test situations (6 floors, 2 cars, 12 people per car; see POSTECH and postech_scenario):
+    exam       exam period: very busy between floors 2 and 5, a few trips to and from the lobby
+    non_exam   outside the exam period: light traffic between all floors
+    event      Postech Visitation (이공계대탐험): calls come only from floors 2 and 5
+
 The elevator's time values (floor heights, speed, acceleration, door times, seconds per tick) come from
 config/elevator.json; --simple uses the simple model with --t-floor / --t-stop instead.
 """
@@ -24,7 +29,58 @@ from .config import default_time_model
 from .physics import TimeModel
 from .scenario import Scenario
 
-PATTERNS = ("uniform", "up_peak", "down_peak", "lunch")
+#: POSTECH test situations. Always 6 floors, 2 cars and 12 people per car; ``rate_per_s`` is requests per second.
+#: ASSUMPTION (to be checked against real counts): the rates, group sizes and trip shares below.
+POSTECH_FLOORS, POSTECH_CARS, POSTECH_CAPACITY = 6, 2, 12
+POSTECH = {
+    "exam": {"label": "Exam period", "rate_per_s": 1 / 8, "max_group": 2,
+             "about": "Very busy between floors 2 and 5 (85% of trips); the rest go to or from the lobby"},
+    "non_exam": {"label": "Non-exam period", "rate_per_s": 1 / 45, "max_group": 2,
+                 "about": "Light traffic between all floors"},
+    "event": {"label": "Postech Visitation (이공계대탐험)", "rate_per_s": 1 / 6, "max_group": 4,
+              "about": "Calls only from floors 2 and 5: 70% go to the other one, 30% leave via the lobby"},
+}
+PATTERNS = ("uniform", "up_peak", "down_peak", "lunch") + tuple(POSTECH)
+
+
+def sample_trip(rng: random.Random, pattern: str, num_floors: int, lobby: int = 1):
+    """One random (origin, destination) for ``pattern``. Used by generate() and the viewer's Live tab."""
+    def other_than(f: int) -> int:
+        x = rng.randint(1, num_floors - 1)
+        return x + 1 if x >= f else x
+
+    r = rng.random()
+    if pattern == "up_peak" and r < 0.8:
+        return lobby, other_than(lobby)
+    if pattern == "down_peak" and r < 0.8:
+        return other_than(lobby), lobby
+    if pattern == "lunch":
+        if r < 0.4:
+            return other_than(lobby), lobby
+        if r < 0.8:
+            return lobby, other_than(lobby)
+    if pattern == "exam":
+        if r < 0.85:                        # between the study floors 2..5
+            s = rng.randint(2, 5)
+            d = rng.randint(2, 4)
+            return s, d + 1 if d >= s else d
+        return (lobby, other_than(lobby)) if r < 0.925 else (other_than(lobby), lobby)
+    if pattern == "event":
+        s = rng.choice((2, 5))
+        return (s, 7 - s) if r < 0.7 else (s, lobby)
+    s = rng.randint(1, num_floors)          # uniform, non_exam, and the rest of the peaks
+    return s, other_than(s)
+
+
+def postech_scenario(pattern: str, duration: int, seed: int = 0, time_model=None) -> Scenario:
+    """A POSTECH test situation: 6 floors, 2 cars, 12 people per car, the pattern's rate and group sizes."""
+    if pattern not in POSTECH:
+        raise ValueError(f"pattern must be one of {tuple(POSTECH)}")
+    info = POSTECH[pattern]
+    tm = time_model or default_time_model()
+    return generate(POSTECH_FLOORS, POSTECH_CARS, duration, info["rate_per_s"] * tm.tick_seconds, pattern=pattern,
+                    seed=seed, max_group=info["max_group"], capacity=POSTECH_CAPACITY, time_model=tm,
+                    name=f"postech-{pattern}-s{seed}")
 
 
 def generate(num_floors: int, num_elevators: int, duration: int, rate: float, pattern: str = "uniform",
@@ -37,25 +93,12 @@ def generate(num_floors: int, num_elevators: int, duration: int, rate: float, pa
     """
     if pattern not in PATTERNS:
         raise ValueError(f"pattern must be one of {PATTERNS}")
+    if pattern in POSTECH and num_floors < POSTECH_FLOORS:
+        raise ValueError(f"pattern {pattern} needs at least {POSTECH_FLOORS} floors")
     rng = random.Random(seed)
 
-    def other_than(f: int) -> int:
-        x = rng.randint(1, num_floors - 1)
-        return x + 1 if x >= f else x
-
     def trip():
-        r = rng.random()
-        if pattern == "up_peak" and r < 0.8:
-            return lobby, other_than(lobby)
-        if pattern == "down_peak" and r < 0.8:
-            return other_than(lobby), lobby
-        if pattern == "lunch":
-            if r < 0.4:
-                return other_than(lobby), lobby
-            if r < 0.8:
-                return lobby, other_than(lobby)
-        s = rng.randint(1, num_floors)
-        return s, other_than(s)
+        return sample_trip(rng, pattern, num_floors, lobby)
 
     requests = []
     t = rng.expovariate(rate) if rate > 0 else duration

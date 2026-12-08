@@ -368,6 +368,7 @@ class Simulator:
                 "calls": sorted(self.car_calls[i]),
                 "riders": len(self.riders[i]),
                 "plan": [[st.floor, st.dir, st.open] for st in self.plans[i]],
+                "stops": self.stats[i]["stops"],        # door openings so far (the viewer's energy number)
             })
             if physics.is_realistic(tm):
                 cars[-1]["speed"] = round(physics.speed(c, tm), 4)   # m/s

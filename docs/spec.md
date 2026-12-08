@@ -572,7 +572,7 @@ A saved `RunResult` is one JSON file:
 | `elevator_stats` | Per car: floors travelled, stops, reversals |
 | `stop_log` | Per car: `[time, floor, dir]` for every door opening |
 | `metrics` | Metrics at save time (for convenience) |
-| `frames` | One per tick (if recorded): cars (with their plans), hall calls, waiting counts, events, debug (NaN and infinities saved as `null`). Each car's `pos` is in floor units (1 = floor 1) in both time models; realistic runs add each car's `speed` in m/s |
+| `frames` | One per tick (if recorded): cars (with their plans), hall calls, waiting counts, events, debug (NaN and infinities saved as `null`). Each car's `pos` is in floor units (1 = floor 1) in both time models; realistic runs add each car's `speed` in m/s; each car's `stops` is its door openings so far |
 
 `RunResult.load` rejects files that are not `elevsim-result` or whose `version` is newer than this elevsim.
 
@@ -629,6 +629,15 @@ floor would be shorter than 30 px the building scrolls instead (the row of names
   destination); every algorithm gets exactly the same people, through `Simulator.add_people`. The first people start
   the clock; after that only the Start/Pause button does. The building uses `config/elevator.json`; the speed is a
   multiple of real time (1× = real time). "Save" writes every run as a result file under `runs/` for the Replay tab.
+  The controls sit in a sidebar of four boxes: Test, Algorithms (with a parameter window for algorithms that declare
+  `live_params`, showing the score formula), Run, and Add people. The Test box chooses **General** (any number of
+  floors, cars and any capacity; people come only from drags and "Random rush") or **Postech**: exam period,
+  non-exam period, or Postech Visitation (이공계대탐험). A Postech test fixes the building to floors 1–6 with 2 cars of 12
+  people each, and people arrive
+  by themselves (`elevsim.generate.POSTECH`, the same patterns as `generate(..., pattern="exam")` and
+  `postech_scenario`); every algorithm gets the same people, and the same seed gives the same people. Each column shows the people
+  waiting now, the average wait and **energy** = floors travelled + 5 × door openings (D + κ·S, κ = 5 for every
+  algorithm); Replay shows the same energy number, computed from the frames.
 - **Analysis (draft):** opens a file made by `python -m elevsim.bench` (many generated scenarios × algorithms × camera
   on/off, metrics only) and draws a few first charts. Which metrics to compare and how is not decided yet.
 

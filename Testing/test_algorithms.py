@@ -12,7 +12,7 @@ import unittest
 from pathlib import Path
 
 from elevsim import Algorithm, run
-from elevsim.generate import generate
+from elevsim.generate import POSTECH, generate, postech_scenario
 
 ALGORITHMS_DIR = Path(__file__).resolve().parent.parent / "Algorithms"
 
@@ -39,6 +39,8 @@ def standard_scenarios() -> list:
     out.append(("3 cars, slow floors and doors", generate(15, 3, 300, 0.04, seed=7, max_group=2, T_floor=2, T_stop=3,
                                                           capacity=4)))
     out.append(("100 floors", generate(100, 2, 600, 0.02, seed=11, max_group=3, capacity=10)))
+    for pattern in POSTECH:             # POSTECH tests: 6 floors, 2 cars
+        out.append((f"POSTECH {pattern}", postech_scenario(pattern, 600, seed=5)))
     return out
 
 
