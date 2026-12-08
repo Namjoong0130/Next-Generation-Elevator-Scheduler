@@ -569,3 +569,30 @@ def test_load_rejects_newer_result_versions(tmp_path):
     path.write_text(json.dumps(data), encoding="utf-8")
     with pytest.raises(ValueError, match="version 99"):
         RunResult.load(path)
+
+
+def test_add_people_appear_like_requests():
+    from elevsim.simulator import Simulator
+    sc = example()
+    base = run(Fifo, sc)
+    sim = Simulator(sc, Fifo())
+    sim.add_people(3, 7, 2)                       # at t=0, before the first step
+    while not sim.done:
+        sim.step()
+    added = [p for p in sim.result().passengers if (p["t"], p["s"], p["d"]) == (0, 3, 7)]
+    assert len(added) == 2 and all(p["alight"] is not None for p in added)
+    assert len(sim.result().passengers) == len(base.passengers) + 2
+    with pytest.raises(ValueError):
+        sim.add_people(3, 3)
+
+
+def test_open_ended_run_keeps_going_until_stopped():
+    from elevsim.simulator import Simulator
+    sim = Simulator(dict(one_car(50), requests=[]), Fifo())
+    sim.open_ended = True
+    for _ in range(5):
+        sim.step()
+    sim.add_people(2, 6)
+    for _ in range(20):
+        sim.step()
+    assert not sim.done and sim.result().passengers[0]["alight"] is not None

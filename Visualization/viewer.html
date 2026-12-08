@@ -3,270 +3,229 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Elevator Replay</title>
+<title>Elevator viewer</title>
 <style>
 :root {
-  --bg: #f5f6f8; --panel: #ffffff; --ink: #1c2229; --muted: #6a7380; --line: #e2e5e9; --grid: #eef0f3;
-  --accent: #2f6fde; --idle: #98a2ae; --moving: #2f6fde; --open: #1e9a60; --lamp: #e89a00; --lamp-off: #d8dce2;
-  --wait: #d9493e; --call: #7b4bd6; --target: #2f6fde;
+  --bg: #f6f7f9; --panel: #ffffff; --ink: #1c2229; --muted: #6a7380; --line: #e3e6ea; --grid: #f0f2f4;
+  --accent: #2f6fde; --idle: #a3acb7; --moving: #4a83e6; --open: #22a06b; --wait: #d9493e; --path: #4a83e6;
+  --sel: #2f6fde14; --hl: #2f6fde22;
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #121519; --panel: #1b1f25; --ink: #e6e9ed; --muted: #97a0ab; --line: #2b313a; --grid: #21262d;
-    --accent: #6d9dff; --idle: #6b7480; --moving: #5b8cff; --open: #32be7c; --lamp: #ffb623; --lamp-off: #343b45;
-    --wait: #ff6d60; --call: #a988ff; --target: #6d9dff;
+    --bg: #121519; --panel: #1a1e24; --ink: #e6e9ed; --muted: #97a0ab; --line: #2b313a; --grid: #1f242b;
+    --accent: #6d9dff; --idle: #66707c; --moving: #5b8cff; --open: #32be7c; --wait: #ff6d60; --path: #7aa5ff;
+    --sel: #6d9dff1c; --hl: #6d9dff33;
   }
 }
 * { box-sizing: border-box; }
 html, body { height: 100%; margin: 0; }
-body {
-  background: var(--bg); color: var(--ink);
-  font: 13px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  display: grid; grid-template-rows: auto 1fr auto; overflow: hidden;
-}
-header {
-  display: flex; align-items: center; gap: 12px; padding: 10px 16px;
-  border-bottom: 1px solid var(--line); background: var(--panel); flex-wrap: wrap;
-}
+body { background: var(--bg); color: var(--ink); font: 13px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+       display: grid; grid-template-rows: auto 1fr; overflow: hidden; }
+header { display: flex; align-items: center; gap: 16px; padding: 8px 16px; background: var(--panel); border-bottom: 1px solid var(--line); }
 header h1 { font-size: 15px; margin: 0; font-weight: 650; }
-#meta { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1; }
-button, select {
-  font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--line);
-  border-radius: 6px; padding: 4px 10px; cursor: pointer;
-}
+.tabs { display: flex; gap: 2px; }
+.tabs button { border: 0; background: transparent; padding: 5px 12px; border-radius: 6px; color: var(--muted); }
+.tabs button.on { background: var(--bg); color: var(--ink); font-weight: 600; }
+button, select, input { font: inherit; color: var(--ink); }
+button, select { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 4px 10px; cursor: pointer; }
 button:hover, select:hover { border-color: var(--accent); }
-button:disabled { opacity: .4; cursor: default; border-color: var(--line); }
-main { display: grid; grid-template-columns: minmax(0, 1fr) 360px; min-height: 0; }
-#building { position: relative; overflow: auto; min-height: 0; scrollbar-gutter: stable; }
-#canvas { display: block; }
-#side { border-left: 1px solid var(--line); background: var(--panel); overflow: auto; min-height: 0; padding: 4px 14px 16px; }
-#side h2 { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 16px 0 6px; font-weight: 650; }
+button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+input[type=number] { width: 64px; border: 1px solid var(--line); border-radius: 6px; padding: 3px 6px; background: var(--panel); }
+.view { display: none; min-height: 0; grid-template-rows: auto 1fr auto; }
+.view.on { display: grid; }
+.bar { display: flex; align-items: center; gap: 10px; padding: 8px 16px; flex-wrap: wrap; min-height: 46px; }
+.bar .grow { flex: 1; }
+.muted { color: var(--muted); }
+.note { color: var(--wait); }
+.stage { position: relative; min-height: 0; overflow: auto; display: grid; grid-template-columns: minmax(0, 1fr) auto; }
+.canvasBox { position: relative; min-height: 0; overflow: auto; }
+canvas.bld { display: block; }
+.empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 24px; text-align: center; color: var(--muted); }
+.empty strong { display: block; color: var(--ink); font-size: 16px; margin-bottom: 6px; }
+.chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 4px 3px 10px; border-radius: 999px; background: var(--panel);
+        border: 1px solid var(--line); white-space: nowrap; }
+.chip i { width: 9px; height: 9px; border-radius: 50%; background: var(--c); }
+.chip button { border: 0; padding: 0 6px; background: transparent; color: var(--muted); }
+details.menu { position: relative; }
+details.menu summary { list-style: none; cursor: pointer; border: 1px solid var(--line); border-radius: 6px; padding: 4px 10px; background: var(--panel); }
+details.menu summary::-webkit-details-marker { display: none; }
+details.menu > div { position: absolute; z-index: 5; top: 110%; right: 0; background: var(--panel); border: 1px solid var(--line);
+                     border-radius: 8px; padding: 12px; display: grid; grid-template-columns: auto auto; gap: 8px 12px; align-items: center; min-width: 260px;
+                     box-shadow: 0 8px 24px #0002; }
+.drawer { width: 340px; border-left: 1px solid var(--line); background: var(--panel); overflow: auto; padding: 4px 14px 14px; }
+.drawer h2 { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 14px 0 6px; font-weight: 650; }
 table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
-td, th { padding: 2px 6px 2px 0; text-align: left; vertical-align: top; }
+td, th { padding: 2px 6px 2px 0; text-align: left; }
 th { color: var(--muted); font-weight: 500; }
-.metrics td:nth-child(2), .metrics td:nth-child(4) { text-align: right; padding-right: 12px; }
-.metrics td:nth-child(odd) { color: var(--muted); }
-ul.log { list-style: none; padding: 0; margin: 0; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12px; }
-ul.log li { padding: 1px 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.empty { color: var(--muted); font-style: italic; }
-pre { margin: 0; font: 12px/1.4 ui-monospace, SFMono-Regular, Consolas, monospace; white-space: pre-wrap; word-break: break-all; }
-.legend { display: flex; flex-wrap: wrap; gap: 4px 12px; color: var(--muted); }
-.legend span::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; background: var(--c); }
-footer {
-  display: flex; align-items: center; gap: 8px; padding: 8px 16px; border-top: 1px solid var(--line);
-  background: var(--panel); flex-wrap: wrap;
-}
-#scrub { flex: 1; min-width: 160px; accent-color: var(--accent); }
-#time { font-variant-numeric: tabular-nums; min-width: 120px; text-align: right; }
-#drop {
-  position: fixed; inset: 0; display: none; align-items: center; justify-content: center;
-  background: color-mix(in srgb, var(--bg) 85%, transparent); z-index: 10;
-  font-size: 18px; border: 3px dashed var(--accent); margin: 12px; border-radius: 12px;
-}
+table.num td:not(:first-child), table.num th:not(:first-child) { text-align: right; }
+table.num td:first-child { color: var(--muted); }
+td.best { font-weight: 700; }
+th i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--c); }
+ul.log { list-style: none; padding: 0; margin: 0; font: 12px/1.5 ui-monospace, Consolas, monospace; }
+ul.log li { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+pre { margin: 0; font: 12px/1.4 ui-monospace, Consolas, monospace; white-space: pre-wrap; word-break: break-all; max-height: 240px; overflow: auto; }
+.bottom { background: var(--panel); border-top: 1px solid var(--line); padding: 6px 16px 8px; }
+.bottom .row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+#rTl { display: block; width: 100%; height: 40px; cursor: pointer; margin-bottom: 4px; }
+#rScrub { flex: 1; min-width: 160px; accent-color: var(--accent); }
+.tnum { font-variant-numeric: tabular-nums; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.seg button { border: 0; border-radius: 0; padding: 3px 10px; }
+.seg button.on { background: var(--accent); color: #fff; }
+#drop { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; z-index: 10; font-size: 18px;
+        background: color-mix(in srgb, var(--bg) 85%, transparent); border: 3px dashed var(--accent); margin: 12px; border-radius: 12px; }
 body.dragging #drop { display: flex; }
-#intro { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 24px; }
-#intro div { max-width: 420px; text-align: center; color: var(--muted); }
-#intro strong { color: var(--ink); display: block; font-size: 16px; margin-bottom: 6px; }
-#error { color: var(--wait); margin-top: 10px; }
-@media (max-width: 800px) {
-  body { overflow: auto; height: auto; }
-  main { grid-template-columns: 1fr; }
-  #building { height: 70vh; }
-  #side { border-left: 0; border-top: 1px solid var(--line); }
-}
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 16px; padding: 0 16px 16px; align-content: start; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+.card h3 { margin: 0 0 8px; font-size: 13px; font-weight: 600; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 14px; color: var(--muted); font-size: 12px; }
+.legend span::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; background: var(--c); opacity: var(--o, 1); }
 </style>
 </head>
 <body>
 <header>
-  <h1>Elevator Replay</h1>
-  <button id="openBtn">Open result…</button>
-  <input id="file" type="file" accept=".json,application/json" hidden>
-  <span id="meta"></span>
-  <span>
-    <button id="zoomOut" title="Smaller rows">−</button>
-    <button id="zoomFit" title="Fit building">Fit</button>
-    <button id="zoomIn" title="Larger rows">+</button>
-  </span>
+  <h1>Elevator viewer</h1>
+  <nav class="tabs">
+    <button data-tab="replay" class="on">Replay</button>
+    <button data-tab="live">Live</button>
+    <button data-tab="analysis">Analysis</button>
+  </nav>
 </header>
 
-<main>
-  <div id="building">
-    <canvas id="canvas"></canvas>
-    <div id="intro"><div>
-      <strong>Drop a result file here</strong>
-      Save a run with <code>result.save("runs/x.json")</code> or <code>python -m elevsim.run</code>,
-      then drag the JSON file onto this page or use “Open result…”.
-      <div id="error"></div>
-    </div></div>
+<!-- ============================================================== Replay -->
+<section class="view on" id="replay">
+  <div class="bar">
+    <button id="rOpen">Open results…</button>
+    <input id="rFile" type="file" accept=".json" multiple hidden>
+    <span id="rChips" style="display:flex;gap:6px;flex-wrap:wrap"></span>
+    <span id="rMeta" class="muted grow"></span>
+    <span id="rNote" class="note"></span>
+    <button id="rDetails">Details</button>
   </div>
-  <aside id="side">
-    <h2>Metrics</h2>
-    <div id="metrics" class="empty">No file loaded</div>
-    <h2>Elevators</h2>
-    <div id="cars" class="empty">–</div>
-    <h2>Events this tick</h2>
-    <ul id="events" class="log"></ul>
-    <h2>Plans</h2>
-    <ul id="plans" class="log"></ul>
-    <h2>Algorithm debug</h2>
-    <pre id="debug" class="empty">–</pre>
-    <h2>Legend</h2>
-    <div class="legend">
-      <span style="--c: var(--idle)">idle</span>
-      <span style="--c: var(--moving)">moving</span>
-      <span style="--c: var(--open)">doors open</span>
-      <span style="--c: var(--lamp)">hall button lit</span>
-      <span style="--c: var(--wait)">people waiting</span>
-      <span style="--c: var(--call)">car button lit</span>
+  <div class="stage">
+    <div class="canvasBox" id="rBox">
+      <canvas class="bld" id="rCanvas"></canvas>
+      <div class="empty" id="rEmpty"><div><strong>Drop result files here</strong>
+        Several runs of the same scenario (other algorithms, or camera on and off) play side by side.<br>
+        Make them with <code>python -m elevsim.run</code>.</div></div>
     </div>
-    <p class="empty" style="margin-top:12px">Keys: Space play/pause · ← → step · Shift+← → 10 ticks · Home/End</p>
-  </aside>
-</main>
+    <aside class="drawer" id="rDrawer" hidden>
+      <h2>Whole run</h2><div id="rCompare"></div>
+      <h2 id="rSelTitle">Selected run</h2>
+      <h2>Plans</h2><ul class="log" id="rPlans"></ul>
+      <h2>Recent events</h2><ul class="log" id="rEvents"></ul>
+      <h2>Algorithm debug</h2><pre id="rDebug">–</pre>
+    </aside>
+  </div>
+  <div class="bottom">
+    <canvas id="rTl" title="People waiting over time. Click to jump."></canvas>
+    <div class="row">
+      <button id="rPlay">▶</button>
+      <input id="rScrub" type="range" min="0" max="0" value="0">
+      <span id="rTime" class="tnum">–</span>
+      <select id="rSpeed"><option value="1">1×</option><option value="2">2×</option><option value="5" selected>5×</option>
+        <option value="10">10×</option><option value="30">30×</option><option value="100">100×</option></select>
+    </div>
+  </div>
+</section>
 
-<footer>
-  <button id="startBtn" title="Start (Home)" disabled>⏮</button>
-  <button id="backBtn" title="Previous tick (←)" disabled>◀</button>
-  <button id="playBtn" title="Play / pause (Space)" disabled>▶ Play</button>
-  <button id="fwdBtn" title="Next tick (→)" disabled>▶|</button>
-  <button id="endBtn" title="End (End)" disabled>⏭</button>
-  <input id="scrub" type="range" min="0" max="0" value="0" disabled>
-  <span id="time">t = –</span>
-  <label>Speed
-    <select id="speed">
-      <option value="1">1 tick/s</option>
-      <option value="2">2 ticks/s</option>
-      <option value="5" selected>5 ticks/s</option>
-      <option value="10">10 ticks/s</option>
-      <option value="20">20 ticks/s</option>
-      <option value="50">50 ticks/s</option>
-      <option value="100">100 ticks/s</option>
-      <option value="300">300 ticks/s</option>
-    </select>
-  </label>
-</footer>
+<!-- ============================================================== Live -->
+<section class="view" id="live">
+  <div class="bar">
+    <span id="lChips" style="display:flex;gap:6px;flex-wrap:wrap"></span>
+    <select id="lAdd"></select>
+    <span class="grow"></span>
+    <details class="menu" id="lSetup"><summary id="lSetupLabel">Building</summary><div>
+      <label for="lFloors">Floors</label><input id="lFloors" type="number" min="2" max="200" value="10">
+      <label for="lCars">Cars</label><input id="lCars" type="number" min="1" max="8" value="2">
+      <label for="lCap">Capacity</label><input id="lCap" type="number" min="0" max="50" value="8" title="0 = unlimited">
+      <button class="primary" id="lApply" style="grid-column:1/3">Apply and restart</button>
+    </div></details>
+    <div class="seg" id="lCam"><button data-v="1" class="on">Camera on</button><button data-v="0">off</button></div>
+    <button id="lRun" class="primary">▶ Start</button>
+    <button id="lReset" title="Restart with the same settings">Restart</button>
+    <button id="lSave" title="Save every run as a result file (open it in Replay)">Save</button>
+  </div>
+  <div class="stage">
+    <div class="canvasBox" id="lBox">
+      <canvas class="bld" id="lCanvas" style="cursor:crosshair"></canvas>
+      <div class="empty" id="lEmpty"><div id="lEmptyText"><strong>Live mode needs the local server</strong>
+        Run <code>python -m elevsim.serve</code> in the project folder and open the address it prints.</div></div>
+    </div>
+  </div>
+  <div class="bottom"><div class="row">
+    <span><b>Drag</b> from a floor to another floor to add people</span>
+    <span class="muted">per drag</span>
+    <div class="seg" id="lN"><button class="on">1</button><button>2</button><button>3</button><button>5</button></div>
+    <span id="lMsg" class="muted"></span>
+    <span class="grow"></span>
+    <button id="lRush">Random rush</button>
+    <select id="lSpeed"><option value="1">1 tick/s</option><option value="2" selected>2 ticks/s</option><option value="5">5 ticks/s</option>
+      <option value="10">10 ticks/s</option><option value="20">20 ticks/s</option></select>
+    <span id="lTime" class="tnum muted">–</span>
+  </div></div>
+</section>
 
-<div id="drop">Drop the result file to load it</div>
+<!-- ============================================================== Analysis -->
+<section class="view" id="analysis">
+  <div class="bar">
+    <button id="aOpen">Open bench file…</button>
+    <input id="aFile" type="file" accept=".json" hidden>
+    <label>Metric <select id="aMetric"></select></label>
+    <label>Floors <select id="aFloors"></select></label>
+    <span id="aMeta" class="muted grow"></span>
+  </div>
+  <div style="overflow:auto;min-height:0">
+    <p class="muted" style="margin:0 16px 10px">Draft: which metrics to compare and how is not decided yet. Make a file with
+      <code>python -m elevsim.bench Algorithms.fifo:Fifo … -o runs/bench.json</code>.</p>
+    <div class="cards" id="aCards"></div>
+  </div>
+  <div></div>
+</section>
+
+<div id="drop">Drop result files to load them</div>
 
 <script>
 "use strict";
 const $ = (id) => document.getElementById(id);
-const S = { data: null, frames: [], ph: 0, playing: false, speed: 5, zoom: 1, lastIndex: -1, lastTs: null };
+const PALETTE = ["#2f6fde", "#e0582b", "#1e9a60", "#9b51e0", "#c98a00", "#d23f87"];
 const ARROW = { up: "↑", down: "↓" };
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const num = (v, d = 1) => v == null ? "–" : Number.isInteger(v) ? String(v) : v.toFixed(d);
+const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const SERVED = location.protocol.startsWith("http");
 
-// ------------------------------------------------------------------ loading
-function showError(msg) { $("error").textContent = msg; }
-
-function load(text, name) {
-  let d;
-  try { d = JSON.parse(text); } catch (e) { showError("Not a JSON file: " + e.message); return; }
-  if (!d || d.format !== "elevsim-result") { showError("This is not an elevsim result file."); return; }
-  if (!d.frames || !d.frames.length) {
-    showError("This result has no frames. Run it with record=True (the default) to replay it.");
-    return;
-  }
-  showError("");
-  S.data = d; S.frames = d.frames; S.ph = 0; S.zoom = 1; S.lastIndex = -1;
-  setPlaying(false);
-  $("intro").style.display = "none";
-  const sc = d.scenario;
-  $("meta").textContent = `${name} · ${d.algorithm}${d.camera ? "" : " (no camera)"} on ${sc.name} · ${sc.num_floors} floors, ` +
-    `${sc.num_elevators} cars` + (sc.capacity != null ? ` × ${sc.capacity} people` : "") + ` · ended: ${d.end_reason} at t=${d.final_time}`;
-  const scrub = $("scrub");
-  scrub.max = S.frames.length - 1; scrub.value = 0;
-  for (const id of ["startBtn", "backBtn", "playBtn", "fwdBtn", "endBtn", "scrub"]) $(id).disabled = false;
-  renderMetrics();
-  render(true);
+// ------------------------------------------------------------------ tabs
+let TAB = "replay";
+for (const b of document.querySelectorAll(".tabs button")) b.onclick = () => showTab(b.dataset.tab);
+function showTab(name) {
+  TAB = name;
+  for (const b of document.querySelectorAll(".tabs button")) b.classList.toggle("on", b.dataset.tab === name);
+  for (const v of document.querySelectorAll(".view")) v.classList.toggle("on", v.id === name);
+  if (name === "live") Live.enter();
+  if (name === "analysis") A.render();
+  redraw();
 }
+function redraw() { if (TAB === "replay") R.render(true); else if (TAB === "live") Live.render(); }
+window.addEventListener("resize", () => { redraw(); if (TAB === "analysis") A.render(); });
 
-function loadFile(file) {
-  if (!file) return;
-  file.text().then((t) => load(t, file.name), (e) => showError("Could not read file: " + e));
-}
-
-$("openBtn").onclick = () => $("file").click();
-$("file").onchange = (e) => { loadFile(e.target.files[0]); e.target.value = ""; };
-let dragDepth = 0;
-window.addEventListener("dragenter", (e) => { e.preventDefault(); dragDepth++; document.body.classList.add("dragging"); });
-window.addEventListener("dragleave", () => { if (--dragDepth <= 0) { dragDepth = 0; document.body.classList.remove("dragging"); } });
-window.addEventListener("dragover", (e) => e.preventDefault());
-window.addEventListener("drop", (e) => {
-  e.preventDefault(); dragDepth = 0; document.body.classList.remove("dragging");
-  loadFile(e.dataTransfer.files[0]);
-});
-
-// ------------------------------------------------------------------ playback
-function setPlaying(on) {
-  S.playing = on && !!S.data;
-  if (S.playing && S.ph >= S.frames.length - 1) S.ph = 0;
-  $("playBtn").textContent = S.playing ? "⏸ Pause" : "▶ Play";
-  S.lastTs = null;
-}
-function seek(index) {
-  if (!S.data) return;
-  S.ph = Math.max(0, Math.min(S.frames.length - 1, index));
-  render(true);
-}
-$("playBtn").onclick = () => setPlaying(!S.playing);
-$("startBtn").onclick = () => { setPlaying(false); seek(0); };
-$("endBtn").onclick = () => { setPlaying(false); seek(S.frames.length - 1); };
-$("backBtn").onclick = () => { setPlaying(false); seek(Math.ceil(S.ph) - 1); };
-$("fwdBtn").onclick = () => { setPlaying(false); seek(Math.floor(S.ph) + 1); };
-$("scrub").oninput = (e) => { setPlaying(false); seek(+e.target.value); };
-$("speed").onchange = (e) => { S.speed = +e.target.value; };
-$("zoomIn").onclick = () => { S.zoom *= 1.4; render(true); };
-$("zoomOut").onclick = () => { S.zoom /= 1.4; render(true); };
-$("zoomFit").onclick = () => { S.zoom = 1; render(true); };
-window.addEventListener("resize", () => render(true));
-window.addEventListener("keydown", (e) => {
-  if (!S.data || e.target.tagName === "SELECT" || e.target.tagName === "INPUT" && e.target.type !== "range") return;
-  const step = e.shiftKey ? 10 : 1;
-  if (e.key === " ") { e.preventDefault(); setPlaying(!S.playing); }
-  else if (e.key === "ArrowRight") { e.preventDefault(); setPlaying(false); seek(Math.floor(S.ph) + step); }
-  else if (e.key === "ArrowLeft") { e.preventDefault(); setPlaying(false); seek(Math.ceil(S.ph) - step); }
-  else if (e.key === "Home") { setPlaying(false); seek(0); }
-  else if (e.key === "End") { setPlaying(false); seek(S.frames.length - 1); }
-});
-
-function tick(ts) {
-  if (S.playing) {
-    if (S.lastTs !== null) {
-      S.ph += (ts - S.lastTs) / 1000 * S.speed;
-      if (S.ph >= S.frames.length - 1) { S.ph = S.frames.length - 1; setPlaying(false); }
-    }
-    S.lastTs = ts;
-    render(false);
-  }
-  requestAnimationFrame(tick);
-}
-requestAnimationFrame(tick);
-
-// ------------------------------------------------------------------ drawing
-function css(name) { return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); }
-
-function render(force) {
-  if (!S.data) return;
-  const index = Math.min(Math.floor(S.ph), S.frames.length - 1);
-  drawBuilding(index, S.ph - index);
-  if (force || index !== S.lastIndex) {
-    S.lastIndex = index;
-    $("scrub").value = index;
-    $("time").textContent = `t = ${S.frames[index].t} / ${S.frames[S.frames.length - 1].t}`;
-    renderPanel(S.frames[index]);
-  }
-}
-
-function drawBuilding(index, frac) {
-  const sc = S.data.scenario, F = sc.num_floors, E = sc.num_elevators;
-  const f0 = S.frames[index], f1 = S.frames[Math.min(index + 1, S.frames.length - 1)];
-  const box = $("building");
-  const PAD = 12, LABEL = 40, LAMP = 30, WAIT = 56, GAP = 10;
-  const fitH = (box.clientHeight - 2 * PAD) / F;
-  const H = Math.max(3, Math.min(40, fitH * S.zoom));
-  const shaft = Math.max(28, Math.min(90, (box.clientWidth - 2 * PAD - LABEL - LAMP - WAIT - GAP) / E - GAP));
-  const width = Math.max(box.clientWidth, PAD * 2 + LABEL + LAMP + WAIT + GAP + E * (shaft + GAP));
-  const height = Math.max(box.clientHeight, PAD * 2 + F * H);
-
-  const cv = $("canvas"), dpr = window.devicePixelRatio || 1;
+// ------------------------------------------------------------------ building drawing (shared by Replay and Live)
+// cols: [{label, color, f0, f1, frac, kpis: [[label, value]], selected, error}]
+function drawBuilding(cv, box, sc, cols, opt = {}) {
+  const F = sc.num_floors, E = sc.num_elevators, N = Math.max(1, cols.length), cap = sc.capacity;
+  const PAD = 14, HEAD = 64, LABEL = 34, WAIT = 34, GAP = 8, MIN_ROW = 30, CAR_H = 40;
+  const bw = box.clientWidth, bh = box.clientHeight;
+  // rows always fill the height; below MIN_ROW they stop shrinking and the building scrolls instead
+  const H = Math.max(MIN_ROW, (bh - PAD - HEAD - PAD) / F);
+  // shafts keep a modest width; spare width goes to the gaps between algorithms, then to the margins (centred)
+  const shaft = Math.max(30, Math.min(56, ((bw - 2 * PAD - LABEL) / N - 32 - WAIT - GAP) / E - GAP));
+  const groupW = Math.max(WAIT + GAP + E * (shaft + GAP), 170);
+  const GGAP = N > 1 ? Math.max(32, Math.min(96, (bw - 2 * PAD - LABEL - N * groupW) / (N - 1) / 2)) : 0;
+  const contentW = LABEL + N * groupW + (N - 1) * GGAP;
+  const ox = Math.max(PAD, (bw - contentW) / 2);
+  const width = Math.max(bw, ox + contentW + PAD);
+  const height = Math.max(bh, PAD + HEAD + F * H + PAD);
+  const dpr = window.devicePixelRatio || 1;
   if (cv.width !== Math.round(width * dpr) || cv.height !== Math.round(height * dpr)) {
     cv.width = Math.round(width * dpr); cv.height = Math.round(height * dpr);
     cv.style.width = width + "px"; cv.style.height = height + "px";
@@ -274,163 +233,547 @@ function drawBuilding(index, frac) {
   const g = cv.getContext("2d");
   g.setTransform(dpr, 0, 0, dpr, 0, 0);
   g.clearRect(0, 0, width, height);
-  const C = {
-    ink: css("--ink"), muted: css("--muted"), grid: css("--grid"), line: css("--line"), lamp: css("--lamp"),
-    lampOff: css("--lamp-off"), wait: css("--wait"), call: css("--call"), target: css("--target"), full: css("--wait"),
-    idle: css("--idle"), moving: css("--moving"), open: css("--open"), panel: css("--panel"),
-  };
-  const rowTop = (pos) => PAD + (F - pos) * H;          // top edge of the row of (fractional) floor pos
-  const xLamp = PAD + LABEL, xWait = xLamp + LAMP, xShaft = (k) => xWait + WAIT + GAP + k * (shaft + GAP);
+  const C = { ink: css("--ink"), muted: css("--muted"), grid: css("--grid"), line: css("--line"), wait: css("--wait"),
+              path: css("--path"), idle: css("--idle"), moving: css("--moving"), open: css("--open"), panel: css("--panel"),
+              sel: css("--sel"), hl: css("--hl"), accent: css("--accent"), bg: css("--bg") };
+  const top = PAD + HEAD, rowTop = (p) => top + (F - p) * H, rowMid = (p) => rowTop(p) + H / 2;
+  const sy = Math.min(box.scrollTop, Math.max(0, height - bh));        // the header stays at the top when scrolled
+  const L = { F, H, top, groups: [], headBottom: sy + PAD + HEAD };
+  const gxOf = (i) => ox + LABEL + i * (groupW + GGAP);
+  const hl = (f) => opt.highlight && opt.highlight.has(f);
 
-  // floors and labels
-  const labelStep = H >= 13 ? 1 : H >= 6 ? 5 : 10;
-  g.font = `${Math.min(12, Math.max(9, H - 3))}px system-ui, sans-serif`;
+  // floor stripes, highlighted floors and labels
   g.textBaseline = "middle";
   for (let f = 1; f <= F; f++) {
-    const y = rowTop(f);
-    if (f % 2 === 0) { g.fillStyle = C.grid; g.fillRect(xLamp, y, width - xLamp - PAD, H); }
-    if (f === 1 || f % labelStep === 0) {
-      g.fillStyle = C.muted; g.textAlign = "right";
-      g.fillText(f + "F", PAD + LABEL - 8, y + H / 2);
-    }
+    if (hl(f) || f % 2 === 0) { g.fillStyle = hl(f) ? C.hl : C.grid; g.fillRect(ox + LABEL - 4, rowTop(f), contentW - LABEL + 8, H); }
+    g.fillStyle = hl(f) ? C.accent : C.muted;
+    g.font = `${hl(f) ? "600 " : ""}${Math.min(12, H - 6)}px system-ui, sans-serif`;
+    g.textAlign = "right"; g.fillText(f + "F", ox + LABEL - 8, rowMid(f));
   }
 
-  // hall buttons and waiting people
-  const lit = new Set(f0.hall.map(([f, d]) => f + d));
-  const waiting = new Map();
-  let maxWait = 1;
-  for (const [f, d, n] of f0.waiting) {
-    const w = (waiting.get(f) || 0) + n; waiting.set(f, w); maxWait = Math.max(maxWait, w);
-  }
-  const tri = (x, y, s, up) => {
-    g.beginPath();
-    if (up) { g.moveTo(x, y + s); g.lineTo(x + s, y + s); g.lineTo(x + s / 2, y); }
-    else { g.moveTo(x, y); g.lineTo(x + s, y); g.lineTo(x + s / 2, y + s); }
-    g.closePath(); g.fill();
-  };
-  const ts = Math.max(3, Math.min(10, H - 3));
-  for (let f = 1; f <= F; f++) {
-    const y = rowTop(f) + (H - ts) / 2;
-    if (f < F) { g.fillStyle = lit.has(f + "up") ? C.lamp : C.lampOff; tri(xLamp + 2, y, ts, true); }
-    if (f > 1) { g.fillStyle = lit.has(f + "down") ? C.lamp : C.lampOff; tri(xLamp + 4 + ts, y, ts, false); }
-    const w = waiting.get(f);
-    if (w) {
-      const bar = Math.max(3, (WAIT - 24) * Math.min(1, w / maxWait));
-      g.fillStyle = C.wait;
-      g.fillRect(xWait, rowTop(f) + Math.max(1, H * 0.2), bar, Math.max(2, H * 0.6));
-      if (H >= 9) { g.textAlign = "left"; g.fillText(String(w), xWait + bar + 4, rowTop(f) + H / 2); }
-    }
-  }
+  cols.forEach((col, i) => {
+    const gx = gxOf(i);
+    L.groups.push({ x0: gx - GGAP / 2, x1: gx + groupW + GGAP / 2 });
+    if (!col.f0) return;
+    const f0 = col.f0, f1 = col.f1 || f0, frac = col.frac || 0;
 
-  // shafts and cars
-  for (let k = 0; k < E; k++) {
-    const x = xShaft(k), c0 = f0.cars[k], c1 = f1.cars[k];
-    g.strokeStyle = C.line; g.lineWidth = 1;
-    g.strokeRect(x + 0.5, PAD + 0.5, shaft - 1, F * H - 1);
-    g.fillStyle = C.muted; g.textAlign = "center"; g.textBaseline = "bottom";
-    g.font = "11px system-ui, sans-serif";
-    g.fillText("E" + k, x + shaft / 2, PAD - 1);
-    g.textBaseline = "middle";
+    // people waiting (both directions together)
+    const waiting = new Map();
+    for (const [f, , n] of f0.waiting) waiting.set(f, (waiting.get(f) || 0) + n);
+    g.textBaseline = "middle"; g.textAlign = "left"; g.font = "600 12px system-ui, sans-serif";
+    for (const [f, n] of waiting) {
+      g.fillStyle = C.wait; g.beginPath(); g.arc(gx + 5, rowMid(f), 4, 0, 7); g.fill();
+      g.fillText(String(n), gx + 13, rowMid(f));
+    }
 
-    // car buttons
-    const r = Math.max(1.5, Math.min(3.5, H / 4));
-    g.fillStyle = C.call;
-    for (const f of c0.calls) { g.beginPath(); g.arc(x + shaft - r - 3, rowTop(f) + H / 2, r, 0, 7); g.fill(); }
-    // target
-    if (c0.target != null) {
-      g.setLineDash([3, 3]); g.strokeStyle = C.target;
-      g.strokeRect(x + 3.5, rowTop(c0.target) + 1.5, shaft - 7, Math.max(2, H - 3));
-      g.setLineDash([]);
-    }
-    // car
-    const pos = c0.pos + (c1.pos - c0.pos) * frac;
-    const cw = shaft - 14, ch = Math.max(3, H - 2), cx = x + 4, cy = rowTop(pos) + 1;
-    g.fillStyle = c0.state === "open" ? C.open : c0.state === "moving" ? C.moving : C.idle;
-    roundRect(g, cx, cy, cw, ch, Math.min(4, ch / 3)); g.fill();
-    if (sc.capacity != null && c0.riders >= sc.capacity) {  // full: outline
-      g.strokeStyle = C.full; g.lineWidth = 2; roundRect(g, cx + 1, cy + 1, cw - 2, ch - 2, Math.min(4, ch / 3)); g.stroke();
-      g.lineWidth = 1;
-    }
-    if (c0.state === "open") {                             // open doors: a gap in the middle
-      g.fillStyle = C.panel; g.fillRect(cx + cw / 2 - Math.max(1, cw * 0.08), cy + 2, Math.max(2, cw * 0.16), ch - 4);
-    }
-    if (H >= 11) {
-      g.fillStyle = "#fff"; g.textAlign = "center";
-      g.font = `600 ${Math.min(12, H - 3)}px system-ui, sans-serif`;
+    for (let k = 0; k < E; k++) {
+      const x = gx + WAIT + GAP + k * (shaft + GAP), c0 = f0.cars[k], c1 = f1.cars[k];
+      g.strokeStyle = C.line; g.lineWidth = 1; g.strokeRect(x + 0.5, top + 0.5, shaft - 1, F * H - 1);
+      const pos = col.from ? col.from.cars[k].pos + (c0.pos - col.from.cars[k].pos) * frac : c0.pos + (c1.pos - c0.pos) * frac;
+      const xm = x + shaft / 2;
+      // plan: a line through the planned stops, a dot at each stop
+      const plan = c0.plan || [];
+      if (plan.length) {
+        g.save(); g.strokeStyle = C.path; g.fillStyle = C.path; g.globalAlpha = 0.6; g.lineWidth = 2;
+        g.beginPath(); g.moveTo(xm, rowMid(pos)); for (const [fl] of plan) g.lineTo(xm, rowMid(fl)); g.stroke();
+        g.globalAlpha = 0.9;
+        for (const [fl, , open] of plan) { if (open) { g.beginPath(); g.arc(xm, rowMid(fl), 4, 0, 7); g.fill(); } }
+        g.restore();
+      }
+      // car
+      const cw = shaft - 8, cx = x + 4, ch = Math.min(H - 2, CAR_H), cy = rowTop(pos) + (H - ch) / 2, rad = Math.min(5, ch / 3);
+      g.fillStyle = c0.state === "open" ? C.open : c0.state === "moving" ? C.moving : C.idle;
+      roundRect(g, cx, cy, cw, ch, rad); g.fill();
+      if (cap != null && c0.riders >= cap) { g.strokeStyle = C.wait; g.lineWidth = 2; roundRect(g, cx + 1, cy + 1, cw - 2, ch - 2, rad); g.stroke(); }
+      g.fillStyle = "#fff"; g.textAlign = "center"; g.font = `600 ${Math.min(12, ch - 6)}px system-ui, sans-serif`;
       const arrow = c0.state === "open" ? (ARROW[c0.ind] || "") : (ARROW[c0.motion] || "");
-      g.fillText(`${arrow}${c0.riders}`, cx + cw / 2, cy + ch / 2 + 0.5);
+      g.fillText(arrow + (cap != null && cw >= 40 ? `${c0.riders}/${cap}` : c0.riders), cx + cw / 2, cy + ch / 2 + 0.5);
     }
-  }
-}
+  });
 
+  // drag arrow (Live)
+  if (opt.drag) {
+    const { x, y0, y1 } = opt.drag;
+    g.save(); g.strokeStyle = C.accent; g.fillStyle = C.accent; g.lineWidth = 3;
+    g.beginPath(); g.moveTo(x, y0); g.lineTo(x, y1); g.stroke();
+    const dir = y1 < y0 ? -1 : 1;
+    g.beginPath(); g.moveTo(x - 7, y1 - dir * 9); g.lineTo(x + 7, y1 - dir * 9); g.lineTo(x, y1); g.closePath(); g.fill();
+    g.restore();
+  }
+
+  // header (drawn last, at the top of the visible area): name and two numbers per algorithm
+  g.fillStyle = C.bg; g.fillRect(0, sy, width, PAD + HEAD - 4);
+  cols.forEach((col, i) => {
+    const gx = gxOf(i), y = sy + PAD;
+    if (col.selected) { g.fillStyle = C.sel; roundRect(g, gx - 8, y - 6, groupW + 16, HEAD - 6, 8); g.fill(); }
+    g.textAlign = "left"; g.textBaseline = "alphabetic";
+    g.fillStyle = col.color; g.beginPath(); g.arc(gx + 4, y + 7, 4, 0, 7); g.fill();
+    g.fillStyle = C.ink; g.font = "600 13px system-ui, sans-serif";
+    g.fillText(fit(g, col.label, groupW - 14), gx + 14, y + 12);
+    let kx = gx;
+    for (const [k, v] of col.kpis) {
+      g.fillStyle = C.muted; g.font = "11px system-ui, sans-serif"; g.fillText(k, kx, y + 30);
+      g.fillStyle = C.ink; g.font = "600 17px system-ui, sans-serif"; g.fillText(v, kx, y + 49);
+      kx += Math.max(g.measureText(v).width, 60) + 18;
+    }
+    if (col.error) { g.fillStyle = C.wait; g.font = "11px system-ui, sans-serif"; g.fillText(fit(g, "error: " + col.error, groupW), gx, y + HEAD - 8); }
+  });
+
+  L.floorAt = (y) => { if (y < L.headBottom) return null; const f = F - Math.floor((y - top) / H); return f >= 1 && f <= F ? f : null; };
+  L.yOf = rowMid;
+  if (opt.scrollToBottom) box.scrollTop = height;
+  return L;
+}
 function roundRect(g, x, y, w, h, r) {
   g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r);
   g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath();
 }
-
-// ------------------------------------------------------------------ side panel
-const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-const num = (v, digits = 1) => v == null ? "–" : Number.isInteger(v) ? String(v) : v.toFixed(digits);
-
-function renderMetrics() {
-  const m = S.data.metrics || {};
-  const rows = [
-    ["Delivered", `${num(m.delivered)} / ${num(m.passengers)}`, "Undelivered", num(m.undelivered)],
-    ["Wait avg", num(m.wait_mean), "Wait p95", num(m.wait_p95)],
-    ["Wait max", num(m.wait_max), "Long waits", m.long_wait_ratio == null ? "–" : (m.long_wait_ratio * 100).toFixed(1) + "%"],
-    ["Journey avg", num(m.journey_mean), "Journey p95", num(m.journey_p95)],
-    ["Ride avg", num(m.ride_mean), "Makespan", num(m.makespan)],
-    ["Floors", num(m.floors_travelled), "Stops", num(m.stops)],
-    ["Reversals", num(m.reversals), "Left behind", num(m.left_behind)],
-  ];
-  const el = $("metrics");
-  el.className = "";
-  el.innerHTML = `<table class="metrics">${rows.map((r) => `<tr>${r.map((c) => `<td>${esc(c)}</td>`).join("")}</tr>`).join("")}</table>`;
+function fit(g, text, w) {
+  if (g.measureText(text).width <= w) return text;
+  while (text.length > 1 && g.measureText(text + "…").width > w) text = text.slice(0, -1);
+  return text + "…";
+}
+const tickSec = (sc) => ((sc && sc.time_model) || {}).tick_seconds;
+function fmtDur(ticks, sc) {   // a duration: seconds if the scenario says how long a tick is
+  if (ticks == null) return "–";
+  const s = tickSec(sc);
+  return s ? `${(ticks * s).toFixed(1)} s` : `${ticks.toFixed(1)}`;
+}
+function fmtClock(t, sc) {
+  const s = tickSec(sc);
+  if (!s) return `${t}`;
+  const sec = Math.round(t * s);
+  return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`;
 }
 
-function describeEvent(e) {
+// ------------------------------------------------------------------ Replay
+const R = {
+  runs: [], sel: 0, ph: 0, len: 0, playing: false, speed: 5, lastTs: null, lastIndex: -1, L: null,
+
+  add(files) {
+    const parsed = [], errors = [];
+    for (const f of files) { try { parsed.push(this.parse(f.text, f.name)); } catch (e) { errors.push(e.message); } }
+    if (parsed.length) {
+      const key = this.key(parsed[0].d.scenario);
+      const other = parsed.filter((r) => this.key(r.d.scenario) !== key);
+      if (other.length) errors.push("Not the same scenario, not loaded: " + other.map((r) => r.name).join(", "));
+      const same = parsed.filter((r) => this.key(r.d.scenario) === key);
+      if (this.runs.length && this.key(this.runs[0].d.scenario) === key) this.runs.push(...same);
+      else { this.runs = same; this.sel = 0; this.ph = 0; }
+    }
+    $("rNote").textContent = errors.join(" · ");
+    this.changed();
+  },
+  key: (s) => JSON.stringify([s.num_floors, s.num_elevators, s.capacity ?? null, s.time_model, s.start_floors, s.requests]),
+  parse(text, name) {
+    let d;
+    try { d = JSON.parse(text); } catch (e) { throw new Error(`${name}: not JSON`); }
+    if (!d || d.format !== "elevsim-result") throw new Error(`${name}: not a result file`);
+    if (!d.frames || !d.frames.length) throw new Error(`${name}: no frames (run with record=True)`);
+    const n = d.frames.length, done = new Array(n).fill(0), waitSum = new Array(n).fill(0), boarded = new Array(n).fill(0);
+    for (const p of d.passengers || []) {
+      if (p.alight != null && p.alight < n) done[p.alight]++;
+      if (p.board != null && p.board < n) { boarded[p.board]++; waitSum[p.board] += p.board - p.t; }
+    }
+    for (let i = 1; i < n; i++) { done[i] += done[i - 1]; waitSum[i] += waitSum[i - 1]; boarded[i] += boarded[i - 1]; }
+    const waitingSeries = d.frames.map((f) => f.waiting.reduce((a, w) => a + w[2], 0));
+    return { name, d, frames: d.frames, label: d.algorithm + (d.camera ? "" : " (no camera)"), done, waitSum, boarded, waitingSeries };
+  },
+  remove(i) { this.runs.splice(i, 1); this.sel = Math.min(this.sel, Math.max(0, this.runs.length - 1)); this.changed(); },
+  changed() {
+    this.setPlaying(false);
+    this.runs.forEach((r, i) => { r.color = PALETTE[i % PALETTE.length]; });
+    $("rEmpty").style.display = this.runs.length ? "none" : "flex";
+    $("rChips").innerHTML = this.runs.map((r, i) =>
+      `<span class="chip" style="--c:${r.color}" title="${esc(r.name)}"><i></i>${esc(r.label)}<button data-x="${i}" title="Remove">×</button></span>`).join("");
+    for (const b of $("rChips").querySelectorAll("button")) b.onclick = () => this.remove(+b.dataset.x);
+    if (!this.runs.length) { $("rMeta").textContent = ""; const cv = $("rCanvas"); cv.width = cv.height = 0; this.drawTimeline(); $("rTime").textContent = "–"; return; }
+    const sc = this.runs[0].d.scenario;
+    this.len = Math.max(...this.runs.map((r) => r.frames.length));
+    this.ph = Math.min(this.ph, this.len - 1);
+    $("rScrub").max = this.len - 1;
+    $("rMeta").textContent = `${sc.name} · ${sc.num_floors} floors · ${sc.num_elevators} cars` + (sc.capacity != null ? ` × ${sc.capacity}` : "") +
+                             ` · ${(sc.requests || []).length} requests`;
+    this.renderCompare();
+    this.lastIndex = -1; this.scrollBottom = true; this.render(true);
+  },
+  setPlaying(on) {
+    this.playing = on && this.runs.length > 0;
+    if (this.playing && this.ph >= this.len - 1) this.ph = 0;
+    $("rPlay").textContent = this.playing ? "⏸" : "▶"; this.lastTs = null;
+  },
+  seek(i) { if (!this.runs.length) return; this.ph = Math.max(0, Math.min(this.len - 1, i)); this.render(true); },
+  render(force) {
+    if (!this.runs.length) return;
+    const index = Math.min(Math.floor(this.ph), this.len - 1), frac = this.ph - index;
+    const sc = this.runs[0].d.scenario;
+    const at = (a) => a[Math.min(index, a.length - 1)];
+    const cols = this.runs.map((r, i) => {
+      const P = (r.d.passengers || []).length, b = at(r.boarded);
+      return {
+        label: r.label, color: r.color, selected: this.runs.length > 1 && i === this.sel && !$("rDrawer").hidden,
+        f0: r.frames[Math.min(index, r.frames.length - 1)], f1: r.frames[Math.min(index + 1, r.frames.length - 1)],
+        frac: index + 1 < r.frames.length ? frac : 0,
+        kpis: [["avg wait", b ? fmtDur(at(r.waitSum) / b, sc) : "–"], ["delivered", `${at(r.done)}/${P}`]],
+      };
+    });
+    this.L = drawBuilding($("rCanvas"), $("rBox"), sc, cols, { scrollToBottom: this.scrollBottom });
+    this.scrollBottom = false;
+    this.drawTimeline();
+    if (force || index !== this.lastIndex) {
+      this.lastIndex = index;
+      $("rScrub").value = index;
+      $("rTime").textContent = `${fmtClock(index, sc)} / ${fmtClock(this.len - 1, sc)}` + (tickSec(sc) ? "" : " ticks");
+      if (!$("rDrawer").hidden) this.renderDetails(index);
+    }
+  },
+  drawTimeline() {
+    const cv = $("rTl"), dpr = window.devicePixelRatio || 1, W = cv.clientWidth, Ht = cv.clientHeight;
+    if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(Ht * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(Ht * dpr); }
+    const g = cv.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, Ht);
+    if (!this.runs.length) return;
+    const top = 13, bot = Ht - 2, max = Math.max(1, ...this.runs.map((r) => Math.max(...r.waitingSeries)));
+    const xOf = (i) => (this.len > 1 ? i / (this.len - 1) : 0) * W, yOf = (v) => bot - (bot - top) * v / max;
+    for (const r of this.runs) {
+      g.strokeStyle = r.color; g.lineWidth = 1.4; g.beginPath();
+      const n = r.waitingSeries.length, st = Math.max(1, Math.floor(n / Math.max(1, W)));
+      for (let i = 0; i < n; i += st) {
+        let v = 0; for (let j = i; j < Math.min(n, i + st); j++) v = Math.max(v, r.waitingSeries[j]);
+        i ? g.lineTo(xOf(i), yOf(v)) : g.moveTo(xOf(i), yOf(v));
+      }
+      g.stroke();
+    }
+    g.fillStyle = css("--muted"); g.font = "10px system-ui, sans-serif"; g.textBaseline = "top"; g.fillText(`people waiting (max ${max})`, 2, 0);
+    const x = xOf(Math.min(this.ph, this.len - 1));
+    g.strokeStyle = css("--ink"); g.lineWidth = 1; g.beginPath(); g.moveTo(x, top - 3); g.lineTo(x, bot); g.stroke();
+  },
+  renderCompare() {
+    const rows = [["Avg wait", "wait_mean", true], ["Max wait", "wait_max", true], ["Avg journey", "journey_mean", true],
+                  ["Delivered", "delivered", false], ["Floors travelled", "floors_travelled", true], ["Stops", "stops", true]];
+    const head = `<tr><th></th>${this.runs.map((r) => `<th title="${esc(r.label)}" style="--c:${r.color}"><i></i></th>`).join("")}</tr>`;
+    $("rCompare").innerHTML = `<table class="num">${head}${rows.map(([l, k, low]) => {
+      const v = this.runs.map((r) => (r.d.metrics || {})[k]), ok = v.filter((x) => x != null);
+      const best = ok.length ? (low ? Math.min(...ok) : Math.max(...ok)) : null;
+      return `<tr><td>${l}</td>${v.map((x) => `<td class="${this.runs.length > 1 && x === best ? "best" : ""}">${num(x)}</td>`).join("")}</tr>`;
+    }).join("")}</table>`;
+  },
+  renderDetails(index) {
+    const r = this.runs[this.sel]; if (!r) return;
+    const f = r.frames[Math.min(index, r.frames.length - 1)];
+    $("rSelTitle").textContent = `Selected: ${r.label}` + (this.runs.length > 1 ? " (click a run to switch)" : "");
+    $("rPlans").innerHTML = f.cars.map((c, k) => `<li>E${k}: ${c.plan && c.plan.length ? c.plan.map(stopText).join(" → ") : "–"}</li>`).join("");
+    const ev = [];
+    for (let i = Math.min(index, r.frames.length - 1); i >= 0 && ev.length < 12; i--)
+      for (let j = r.frames[i].events.length - 1; j >= 0 && ev.length < 12; j--) ev.push(r.frames[i].events[j]);
+    $("rEvents").innerHTML = ev.map((e) => `<li>t=${e.time} ${esc(eventText(e))}</li>`).join("") || "<li class='muted'>none</li>";
+    $("rDebug").textContent = f.debug === undefined ? "–" : JSON.stringify(f.debug, null, 1).slice(0, 5000);
+  },
+};
+function stopText([fl, dir, open]) { return !open ? `${fl}(pass)` : dir ? `${fl}${ARROW[dir]}` : `${fl}`; }
+function eventText(e) {
   const car = e.elevator != null ? `E${e.elevator} ` : "";
-  switch (e.type) {
-    case "hall_call_on": return `hall ${e.floor}${ARROW[e.dir]} on`;
-    case "hall_call_off": return `hall ${e.floor}${ARROW[e.dir]} off`;
-    case "waiting_changed": return `camera ${e.floor}${ARROW[e.dir]}: ${e.count} waiting`;
-    case "car_call_on": return `${car}button ${e.floor} on`;
-    case "car_call_off": return `${car}button ${e.floor} off`;
-    case "stop_served": return `${car}served ${describeStop([e.floor, e.dir, e.open])}`;
-    default: return `${e.type} ${JSON.stringify(e)}`;
-  }
-}
-function describeStop([floor, dir, open]) {
-  if (!open) return `${floor} (closed)`;
-  return dir ? `${floor}${ARROW[dir]}` : `${floor} (no lamp)`;
-}
-function list(el, items) {
-  el.innerHTML = items.length ? items.map((s) => `<li title="${esc(s)}">${esc(s)}</li>`).join("")
-                              : `<li class="empty">none</li>`;
+  return ({ hall_call_on: `hall ${e.floor}${ARROW[e.dir]} pressed`, hall_call_off: `hall ${e.floor}${ARROW[e.dir]} off`,
+            waiting_changed: `camera ${e.floor}${ARROW[e.dir]}: ${e.count}`, car_call_on: `${car}button ${e.floor}`,
+            car_call_off: `${car}button ${e.floor} off`, stop_served: `${car}stop ${e.floor}${ARROW[e.dir] || ""}` })[e.type] || e.type;
 }
 
-function renderPanel(f) {
-  const cap = S.data.scenario.capacity;
-  const rows = f.cars.map((c, k) => {
-    const calls = c.calls.length ? c.calls.join(", ") : "–";
-    const lamp = c.state === "open" ? (c.ind ? ARROW[c.ind] : "none") : "";
-    return `<tr><td>E${k}</td><td>${esc(num(c.pos, 2))}</td><td>${esc(c.state)} ${lamp}</td>` +
-           `<td>${c.target ?? "–"}</td><td>${c.riders}${cap != null ? " / " + cap : ""}</td><td title="${esc(calls)}">${esc(calls)}</td></tr>`;
-  }).join("");
-  const cars = $("cars");
-  cars.className = "";
-  cars.innerHTML = `<table><tr><th></th><th>floor</th><th>state</th><th>target</th><th>riders</th><th>buttons</th></tr>${rows}</table>`;
-  list($("events"), f.events.map((e) => (e.time !== f.t ? `[t=${e.time}] ` : "") + describeEvent(e)));
-  list($("plans"), f.cars.map((c, k) =>
-    `E${k}: ` + (c.plan == null ? "–" : c.plan.length ? c.plan.map(describeStop).join(" → ") : "empty")));
-  const dbg = $("debug");
-  if (f.debug === undefined) { dbg.className = "empty"; dbg.textContent = "–"; }
-  else {
-    let s = JSON.stringify(f.debug);
-    if (s.length > 6000) s = s.slice(0, 6000) + " …";
-    dbg.className = ""; dbg.textContent = s;
-  }
+async function readFiles(list) {
+  const out = [];
+  for (const f of list) { try { out.push({ text: await f.text(), name: f.name }); } catch (e) { /* skip unreadable */ } }
+  return out;
 }
+$("rOpen").onclick = () => $("rFile").click();
+$("rFile").onchange = async (e) => { R.add(await readFiles([...e.target.files])); e.target.value = ""; };
+$("rBox").addEventListener("scroll", () => R.render(false));
+$("lBox").addEventListener("scroll", () => Live.render());
+$("rDetails").onclick = () => { $("rDrawer").hidden = !$("rDrawer").hidden; R.render(true); };
+$("rPlay").onclick = () => R.setPlaying(!R.playing);
+$("rScrub").oninput = (e) => { R.setPlaying(false); R.seek(+e.target.value); };
+$("rSpeed").onchange = (e) => { R.speed = +e.target.value; };
+$("rCanvas").addEventListener("click", (e) => {
+  if (!R.L) return;
+  const x = e.clientX - $("rCanvas").getBoundingClientRect().left, i = R.L.groups.findIndex((g) => x >= g.x0 && x <= g.x1);
+  if (i >= 0) { R.sel = i; R.render(true); }
+});
+function tlSeek(e) { const r = $("rTl").getBoundingClientRect(); R.setPlaying(false); R.seek(Math.round((e.clientX - r.left) / r.width * (R.len - 1))); }
+$("rTl").addEventListener("mousedown", (e) => {
+  tlSeek(e);
+  const mv = (ev) => tlSeek(ev), up = () => { removeEventListener("mousemove", mv); removeEventListener("mouseup", up); };
+  addEventListener("mousemove", mv); addEventListener("mouseup", up);
+});
+let dragDepth = 0;
+addEventListener("dragenter", (e) => { e.preventDefault(); if (TAB !== "live") { dragDepth++; document.body.classList.add("dragging"); } });
+addEventListener("dragleave", () => { if (--dragDepth <= 0) { dragDepth = 0; document.body.classList.remove("dragging"); } });
+addEventListener("dragover", (e) => e.preventDefault());
+addEventListener("drop", async (e) => {
+  e.preventDefault(); dragDepth = 0; document.body.classList.remove("dragging");
+  const files = await readFiles([...e.dataTransfer.files]);
+  if (TAB === "analysis") { if (files[0]) A.load(files[0].text, files[0].name); }
+  else { if (TAB !== "replay") showTab("replay"); R.add(files); }
+});
+addEventListener("keydown", (e) => {
+  if (TAB !== "replay" || !R.runs.length || ["INPUT", "SELECT"].includes(e.target.tagName) && e.target.type !== "range") return;
+  const st = e.shiftKey ? 10 : 1;
+  if (e.key === " ") { e.preventDefault(); R.setPlaying(!R.playing); }
+  else if (e.key === "ArrowRight") { e.preventDefault(); R.setPlaying(false); R.seek(Math.floor(R.ph) + st); }
+  else if (e.key === "ArrowLeft") { e.preventDefault(); R.setPlaying(false); R.seek(Math.ceil(R.ph) - st); }
+  else if (e.key === "Home") R.seek(0);
+  else if (e.key === "End") R.seek(R.len - 1);
+});
+function loop(ts) {
+  // keep drawing while running, and after a pause until the last move has finished (no jump on the next redraw)
+  if (TAB === "live" && Live.scenario && (Live.status.running || !Live.settled)) {
+    Live.settled = !Live.status.running && Live.frac() >= 1;      // one last draw at the end of the move
+    Live.render();
+  }
+  if (TAB === "replay" && R.playing) {
+    if (R.lastTs !== null) { R.ph += (ts - R.lastTs) / 1000 * R.speed; if (R.ph >= R.len - 1) { R.ph = R.len - 1; R.setPlaying(false); } }
+    R.lastTs = ts; R.render(false);
+  }
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+// viewer.html?run=a.json&run=b.json (served over http)
+(async () => {
+  const urls = new URLSearchParams(location.search).getAll("run");
+  const files = [];
+  for (const u of urls) { try { const r = await fetch(u); if (r.ok) files.push({ text: await r.text(), name: u.split("/").pop() }); } catch (e) { } }
+  if (files.length) R.add(files);
+})();
+
+// ------------------------------------------------------------------ Live
+const Live = {
+  info: null, algos: [], picked: [], camera: true, scenario: null, labels: [], frames: [], stats: [], status: {},
+  es: null, L: null, drag: null, pickFrom: null, n: 1, everRan: false, scrollBottom: false,
+
+  async enter() {
+    if (this.info || !SERVED) { this.render(); return; }
+    try {
+      this.info = await (await fetch("/api/info")).json();
+    } catch (e) { this.render(); return; }
+    this.algos = this.info.algorithms;
+    this.picked = this.algos.slice(0, 2).map((a) => a.id);
+    this.chips();
+    this.connect();
+  },
+  connect() {
+    this.es = new EventSource("/api/live/stream");
+    this.es.addEventListener("init", (e) => {
+      const d = JSON.parse(e.data); this.scenario = d.scenario; this.labels = d.runs; this.frames = []; this.stats = [];
+      this.everRan = false; this.scrollBottom = true;
+      this.setupLabel();
+    });
+    this.es.addEventListener("tick", (e) => {
+      const d = JSON.parse(e.data);
+      this.prev = this.frames.length === d.frames.length ? this.frames : d.frames;
+      this.frames = d.frames; this.stats = d.stats; this.status = d; this.tickAt = performance.now(); this.settled = false;
+      if (d.running) this.everRan = true;
+      $("lRun").textContent = d.running ? "⏸ Pause" : "▶ Start";
+      $("lTime").textContent = this.scenario ? (tickSec(this.scenario) ? fmtClock(d.t, this.scenario) : `t = ${d.t}`) : "";
+      if (TAB === "live") this.render();
+    });
+    this.es.addEventListener("status", (e) => { this.status = JSON.parse(e.data); $("lRun").textContent = this.status.running ? "⏸ Pause" : "▶ Start"; });
+    this.es.onopen = () => { if (!this.scenario) this.start(); };
+  },
+  chips() {
+    $("lChips").innerHTML = this.picked.map((id, i) => {
+      const a = this.algos.find((x) => x.id === id);
+      return `<span class="chip" style="--c:${PALETTE[i % PALETTE.length]}"><i></i>${esc(a ? a.name : id)}<button data-x="${i}" title="Remove">×</button></span>`;
+    }).join("");
+    for (const b of $("lChips").querySelectorAll("button")) b.onclick = () => { this.picked.splice(+b.dataset.x, 1); this.chips(); this.start(); };
+    const rest = this.algos.filter((a) => !this.picked.includes(a.id));
+    $("lAdd").innerHTML = `<option value="">+ algorithm</option>` + rest.map((a) => `<option value="${esc(a.id)}">${esc(a.name)}</option>`).join("");
+    $("lAdd").hidden = !rest.length || this.picked.length >= 4;
+  },
+  setupLabel() {
+    const s = this.scenario;
+    $("lSetupLabel").textContent = s ? `${s.num_floors}F · ${s.num_elevators} cars` + (s.capacity != null ? ` · cap ${s.capacity}` : "") + " ▾" : "Building ▾";
+  },
+  async api(path, body) {
+    const r = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
+    const d = await r.json();
+    if (!r.ok) { $("lMsg").textContent = d.error || "error"; throw new Error(d.error); }
+    return d;
+  },
+  start() {
+    if (!this.picked.length) {          // nothing to show: stop the old runs and clear the view
+      this.labels = []; this.frames = []; this.stats = [];
+      this.api("/api/live/control", { action: "pause" }).catch(() => {});
+      this.render(); return;
+    }
+    $("lMsg").textContent = "";
+    return this.api("/api/live/start", {
+      algorithms: this.picked, floors: +$("lFloors").value, cars: +$("lCars").value, capacity: +$("lCap").value || null,
+      camera: this.camera, speed: +$("lSpeed").value,
+    });
+  },
+  add(s, d) {
+    if (s === d) return;
+    this.api("/api/live/people", { s, d, n: this.n }).then(() => {
+      $("lMsg").textContent = `added ${s}F → ${d}F × ${this.n}`;
+      this.autoStart();
+    }).catch(() => {});
+  },
+  autoStart() {      // the first people start the clock; after that, a pause stays a pause
+    if (!this.everRan && !this.status.running) { this.everRan = true; this.api("/api/live/control", { action: "resume" }); }
+  },
+  frac() {           // how far the cars have moved from the previous frame to the latest one (0..1)
+    if (!this.tickAt) return 1;
+    return Math.min(1, (performance.now() - this.tickAt) / 1000 * (this.status.speed || 1));
+  },
+  render() {
+    const box = $("lBox");
+    if (!SERVED || !this.info) { $("lEmpty").style.display = "flex"; return; }
+    $("lEmpty").style.display = this.scenario ? "none" : "flex";
+    if (!this.scenario) { $("lEmptyText").innerHTML = "<strong>Starting…</strong>"; return; }
+    if (!this.labels.length) {
+      $("lEmpty").style.display = "flex"; $("lEmptyText").innerHTML = "<strong>No algorithm</strong>Add one with “+ algorithm”.";
+      const cv = $("lCanvas"); cv.width = cv.height = 0; cv.style.width = cv.style.height = "0px"; this.L = null; return;
+    }
+    const cols = this.labels.map((label, i) => {
+      const st = this.stats[i] || {};
+      const frac = this.frac();
+      return { label, color: PALETTE[i % PALETTE.length], f0: this.frames[i], from: this.prev && this.prev[i], frac, kpis: [["waiting now", String(st.waiting ?? 0)],
+               ["avg wait", fmtDur(st.wait_mean, this.scenario)]], error: st.error };
+    });
+    const hl = new Set([this.pickFrom, this.drag && this.drag.from, this.drag && this.drag.to].filter((x) => x));
+    const d = this.drag && this.drag.moved ? { x: this.drag.x, y0: this.L.yOf(this.drag.from), y1: this.drag.y } : null;
+    this.L = drawBuilding($("lCanvas"), box, this.scenario, cols, { highlight: hl, drag: d, scrollToBottom: this.scrollBottom });
+    this.scrollBottom = false;
+  },
+};
+$("lAdd").onchange = (e) => { if (e.target.value) { Live.picked.push(e.target.value); Live.chips(); Live.start(); } };
+$("lApply").onclick = () => { $("lSetup").open = false; Live.start(); };
+$("lReset").onclick = () => Live.start();
+$("lRun").onclick = () => { Live.everRan = true; Live.api("/api/live/control", { action: Live.status.running ? "pause" : "resume" }); };
+$("lSave").onclick = () => Live.api("/api/live/save").then((d) => { $("lMsg").textContent = "saved: " + d.files.join(", "); });
+$("lSpeed").onchange = (e) => Live.api("/api/live/control", { speed: +e.target.value });
+for (const b of $("lCam").querySelectorAll("button")) b.onclick = () => {
+  Live.camera = b.dataset.v === "1";
+  for (const x of $("lCam").querySelectorAll("button")) x.classList.toggle("on", x === b);
+  Live.start();
+};
+for (const b of $("lN").querySelectorAll("button")) b.onclick = () => {
+  Live.n = +b.textContent; for (const x of $("lN").querySelectorAll("button")) x.classList.toggle("on", x === b);
+};
+$("lRush").onclick = () => {
+  const F = Live.scenario ? Live.scenario.num_floors : 10, rnd = (a, b) => a + Math.floor(Math.random() * (b - a + 1));
+  for (let k = 0; k < 6; k++) {
+    let s = Math.random() < 0.5 ? 1 : rnd(1, F), d = rnd(1, F);
+    if (d === s) d = s === F ? 1 : s + 1;
+    Live.api("/api/live/people", { s, d, n: rnd(1, 3) }).catch(() => {});
+  }
+  Live.autoStart();
+  $("lMsg").textContent = "rush: 6 groups added";
+};
+function canvasXY(e) { const r = $("lCanvas").getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; }
+$("lCanvas").addEventListener("mousedown", (e) => {
+  if (!Live.L) return;
+  const [x, y] = canvasXY(e), f = Live.L.floorAt(y);
+  if (!f) return;
+  Live.drag = { from: f, to: f, x, y, y0: y, moved: false };
+  Live.render();
+});
+addEventListener("mousemove", (e) => {
+  if (!Live.drag) return;
+  const [, y] = canvasXY(e);
+  Live.drag.y = y; Live.drag.to = Live.L.floorAt(y);
+  if (Math.abs(y - Live.drag.y0) > 4) Live.drag.moved = true;
+  Live.render();
+});
+addEventListener("mouseup", () => {
+  const d = Live.drag; if (!d) return;
+  Live.drag = null;
+  if (d.moved) { if (d.to && d.to !== d.from) Live.add(d.from, d.to); Live.pickFrom = null; }
+  else if (Live.pickFrom == null) { Live.pickFrom = d.from; $("lMsg").textContent = `from ${d.from}F: click the destination`; }
+  else { const s = Live.pickFrom; Live.pickFrom = null; if (s !== d.from) Live.add(s, d.from); else $("lMsg").textContent = ""; }
+  Live.render();
+});
+addEventListener("keydown", (e) => {
+  if (TAB === "live" && Live.drag && /^[1-9]$/.test(e.key)) {
+    Live.n = +e.key; for (const x of $("lN").querySelectorAll("button")) x.classList.toggle("on", +x.textContent === Live.n);
+  }
+});
+
+// ------------------------------------------------------------------ Analysis (draft)
+const A = {
+  data: null,
+  METRICS: [["wait_mean", "Average wait"], ["wait_p95", "Wait p95"], ["wait_max", "Max wait"], ["journey_mean", "Average journey"],
+            ["ride_mean", "Average ride"], ["floors_travelled", "Floors travelled"], ["stops", "Stops"], ["long_wait_ratio", "Long waits"]],
+  load(text, name) {
+    try {
+      const d = JSON.parse(text);
+      if (d.format !== "elevsim-bench") throw new Error();
+      this.data = d; this.name = name;
+    } catch (e) { $("aMeta").textContent = `${name}: not a bench file`; return; }
+    const floors = [...new Set(d.runs.map((r) => r.scenario.floors))].sort((a, b) => a - b);
+    $("aFloors").innerHTML = `<option value="">all</option>` + floors.map((f) => `<option>${f}</option>`).join("");
+    this.render();
+  },
+  render() {
+    const cards = $("aCards");
+    if (!this.data) { cards.innerHTML = `<div class="card"><h3>No bench file loaded</h3><div class="muted">Open one, or drop it here.</div></div>`; return; }
+    const metric = $("aMetric").value || "wait_mean", fl = $("aFloors").value;
+    const runs = this.data.runs.filter((r) => !fl || String(r.scenario.floors) === fl);
+    const algos = [...new Set(runs.map((r) => r.algorithm))];
+    const patterns = [...new Set(runs.map((r) => r.scenario.pattern))];
+    const mean = (xs) => { const v = xs.filter((x) => x != null); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
+    const val = (r) => r.metrics[metric];
+    $("aMeta").textContent = `${this.name} · ${runs.length} runs · ${new Set(runs.map((r) => r.scenario.name)).size} scenarios · ${this.data.created || ""}`;
+    const series = [];
+    algos.forEach((a, i) => [true, false].forEach((cam) => {
+      if (runs.some((r) => r.algorithm === a && r.camera === cam))
+        series.push({ label: a + (cam ? "" : " (no camera)"), color: PALETTE[i % PALETTE.length], light: !cam,
+                      pick: (rs) => rs.filter((r) => r.algorithm === a && r.camera === cam) });
+    }));
+    const byPattern = patterns.map((p) => ({ group: p, values: series.map((s) => mean(s.pick(runs.filter((r) => r.scenario.pattern === p)).map(val))) }));
+    const rates = [...new Set(runs.map((r) => r.scenario.rate))].sort((a, b) => a - b);
+    const byRate = rates.map((x) => ({ group: String(x), values: series.map((s) => mean(s.pick(runs.filter((r) => r.scenario.rate === x)).map(val))) }));
+    const gain = algos.map((a) => {      // paired by scenario: no camera minus camera
+      const d = [];
+      for (const on of runs.filter((r) => r.algorithm === a && r.camera)) {
+        const off = runs.find((r) => r.algorithm === a && !r.camera && r.scenario.name === on.scenario.name);
+        if (off && val(on) != null && val(off) != null) d.push(val(off) - val(on));
+      }
+      return mean(d);
+    });
+    const legend = `<div class="legend">${series.map((s) => `<span style="--c:${s.color};--o:${s.light ? 0.45 : 1}">${esc(s.label)}</span>`).join("")}</div>`;
+    const mLabel = (this.METRICS.find((m) => m[0] === metric) || [, metric])[1];
+    cards.innerHTML =
+      `<div class="card"><h3>${mLabel} by traffic pattern</h3>${bars(byPattern, series)}${legend}</div>` +
+      `<div class="card"><h3>${mLabel} by request rate</h3>${bars(byRate, series)}${legend}</div>` +
+      `<div class="card"><h3>Camera gain: ${mLabel.toLowerCase()} without cameras − with cameras</h3>` +
+      bars([{ group: "", values: gain }], algos.map((a, i) => ({ label: a, color: PALETTE[i % PALETTE.length] })), true) +
+      `<div class="legend">${algos.map((a, i) => `<span style="--c:${PALETTE[i % PALETTE.length]}">${esc(a)}</span>`).join("")}</div>` +
+      `<div class="muted" style="font-size:12px;margin-top:6px">Positive: the counts helped (for "lower is better" metrics).</div></div>`;
+  },
+};
+function bars(groups, series, signed = false) {     // grouped bar chart as SVG
+  const W = 460, H = 190, padL = 36, padB = 22, padT = 8;
+  const vals = groups.flatMap((g) => g.values).filter((v) => v != null);
+  let lo = signed ? Math.min(0, ...vals) : 0, hi = Math.max(signed ? 0 : 1e-9, ...vals);
+  if (hi === lo) hi = lo + 1;
+  const y = (v) => padT + (H - padT - padB) * (1 - (v - lo) / (hi - lo));
+  const gw = (W - padL) / groups.length, bw = Math.min(28, (gw - 12) / series.length);
+  let s = `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto" font-size="11" font-family="system-ui">`;
+  for (const t of [lo, (lo + hi) / 2, hi]) s += `<text x="${padL - 4}" y="${y(t) + 4}" text-anchor="end" fill="var(--muted)">${num(t)}</text>` +
+                                               `<line x1="${padL}" x2="${W}" y1="${y(t)}" y2="${y(t)}" stroke="var(--line)"/>`;
+  groups.forEach((g, gi) => {
+    const x0 = padL + gi * gw + (gw - bw * series.length) / 2;
+    g.values.forEach((v, si) => {
+      if (v == null) return;
+      const ya = y(Math.max(v, 0)), yb = y(Math.min(v, 0));
+      s += `<rect x="${x0 + si * bw}" y="${ya}" width="${bw - 2}" height="${Math.max(1, yb - ya)}" fill="${series[si].color}" opacity="${series[si].light ? 0.45 : 1}"><title>${esc(series[si].label)}: ${num(v, 2)}</title></rect>`;
+    });
+    s += `<text x="${padL + gi * gw + gw / 2}" y="${H - 6}" text-anchor="middle" fill="var(--muted)">${esc(g.group)}</text>`;
+  });
+  return s + "</svg>";
+}
+$("aMetric").innerHTML = A.METRICS.map(([k, l]) => `<option value="${k}">${l}</option>`).join("");
+$("aMetric").onchange = $("aFloors").onchange = () => A.render();
+$("aOpen").onclick = () => $("aFile").click();
+$("aFile").onchange = async (e) => { const f = (await readFiles([...e.target.files]))[0]; if (f) A.load(f.text, f.name); e.target.value = ""; };
+if (SERVED) fetch("/runs/bench.json").then((r) => r.ok ? r.text() : null).then((t) => { if (t) A.load(t, "runs/bench.json"); }).catch(() => {});
 </script>
 </body>
 </html>

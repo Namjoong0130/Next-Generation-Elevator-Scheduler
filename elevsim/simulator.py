@@ -71,6 +71,8 @@ class Simulator:
                 self.passengers.append(Passenger(len(self.passengers), r.t, r.s, r.d))
         self._next_passenger = 0
         self._delivered = 0
+        #: Live mode: keep running when everyone is delivered (people are added with add_people).
+        self.open_ended = False
 
         self.stats = [{"floors_travelled": 0.0, "stops": 0, "reversals": 0} for _ in self.cars]
         self._last_dir = [0 for _ in self.cars]
@@ -93,7 +95,8 @@ class Simulator:
         if self.done:
             return
         t = self.time
-        if self._next_passenger == len(self.passengers) and self._delivered == len(self.passengers):
+        if (not self.open_ended and self._next_passenger == len(self.passengers)
+                and self._delivered == len(self.passengers)):
             self._finish("done")
             return
         if t >= self.scenario.max_time:
@@ -139,6 +142,26 @@ class Simulator:
                     self.stats[i]["reversals"] += 1
                 self._last_dir[i] = car.motion
         self.time = t + 1
+
+    def add_people(self, s: int, d: int, n: int = 1) -> None:
+        """Add ``n`` people going from floor ``s`` to ``d`` (live mode).
+
+        They appear at the start of the next ``step()``, exactly like a scenario request
+        with ``t`` = the current time: the algorithm sees only the button and the camera count.
+        """
+        F = self.scenario.num_floors
+        for v in (s, d, n):
+            if not isinstance(v, int) or isinstance(v, bool):
+                raise ValueError("floors and n must be integers")
+        if not (1 <= s <= F and 1 <= d <= F) or s == d or n < 1:
+            raise ValueError(f"invalid request: {s} -> {d} x {n}")
+        if self.done:
+            raise RuntimeError("the run has ended")
+        new = [Passenger(len(self.passengers) + k, self.time, s, d) for k in range(n)]
+        i = self._next_passenger            # keep the list ordered by t
+        while i < len(self.passengers) and self.passengers[i].t <= self.time:
+            i += 1
+        self.passengers[i:i] = new
 
     def result(self):
         from .result import RunResult

@@ -490,7 +490,13 @@ must be built from `ctx` only**, so that the trained policy can run as a normal 
 python -m elevsim.run Scenarios/example.json Algorithms.fifo:Fifo [more algorithms] --out runs/ [--no-camera]
 python -m elevsim.grader runs/*.json [--csv table.csv]
 python -m elevsim.generate --floors 100 --elevators 2 --duration 3600 --rate 0.05 --pattern uniform --seed 1 -o Scenarios/u1.json
+python -m elevsim.bench Algorithms.fifo:Fifo [more algorithms] --floors 20 100 --rates 0.02 0.05 --seeds 2 -o runs/bench.json
+python -m elevsim.serve [--port 8000]
 ```
+
+`elevsim.bench` runs every algorithm, with and without cameras, on generated scenarios (every combination of
+`--floors`, `--patterns`, `--rates` and `--seeds`) and saves one file of metrics for the viewer's Analysis tab.
+`elevsim.serve` serves the viewer on 127.0.0.1 with its Live tab (Section 10).
 
 `elevsim.run` runs every algorithm on the scenario, prints a comparison table and saves each result as
 `<out>/<scenario>__<Algorithm>.json` (`__nocam` is added with `--no-camera`; a repeated algorithm name gets `-2`,
@@ -550,16 +556,26 @@ Undelivered passengers are reported separately; a run with any of them should no
 
 ## 10. Viewer
 
-`Visualization/viewer.html` is a static page with embedded JavaScript. It needs no server and no installation.
+`Visualization/viewer.html` is one page with three tabs. Every tab shows one column per algorithm: the building with
+its cars (riders, doors, direction, full cars outlined in red), the people waiting at each floor, each car's plan (a
+line through its planned stops) and two headline numbers. Replay and Analysis work by opening the file in a browser;
+Live needs the local server. The columns sit in the middle of the page and the floors fill its height; when a
+floor would be shorter than 30 px the building scrolls instead (the row of names and numbers stays at the top).
 
-1. Open the file in a browser.
-2. Drag a saved result file onto the page (or use the file button).
-3. Play it like a video: play/pause, step, speed, timeline scrubbing.
+- **Replay:** drag one or more result files onto the page (or use the button). Runs of the same scenario (other
+  algorithms, or the same algorithm with and without cameras) play side by side on one timeline; files of another
+  scenario are refused. A strip under the building plots the people waiting over time; click it to jump. "Details"
+  opens a panel with the whole-run metrics, the selected run's plans, recent events and debug data. When served over
+  http, `viewer.html?run=a.json&run=b.json` loads files directly.
+- **Live:** `python -m elevsim.serve` (from the project root) serves the page and runs the chosen algorithms (up to
+  four) on the same building. Drag from one floor to another to add people (or click the start floor, then the
+  destination); every algorithm gets exactly the same people, through `Simulator.add_people`. The first people start
+  the clock; after that only the Start/Pause button does. "Save" writes every run as a result file under `runs/` for
+  the Replay tab.
+- **Analysis (draft):** opens a file made by `python -m elevsim.bench` (many generated scenarios × algorithms × camera
+  on/off, metrics only) and draws a few first charts. Which metrics to compare and how is not decided yet.
 
-It shows the building (floors, hall buttons, number of people waiting), each car (position, doors, lamp, riders, car
-buttons; a full car has a red outline), the events of the current tick, every car's plan, the algorithm's debug data,
-and the run's metrics. The number of people waiting at each floor and the number of riders are visible to the
-algorithm too (`ctx.waiting`, `elev.load`), unless the run was made without cameras.
+If the scenario's `time_model` has `tick_seconds`, times are shown in seconds.
 
 ## 11. Planned extensions (algorithms do not change)
 

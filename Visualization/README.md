@@ -1,14 +1,27 @@
 # Visualization
 
-[viewer.html](viewer.html) replays a saved simulator run. Open it in a browser (no server or installation needed) and
-drag a result file onto it, for example one saved with:
+[viewer.html](viewer.html) has three tabs. Each shows one column per algorithm, so you can see how they handle the
+same people.
+
+| Tab | What it does | How to open |
+|---|---|---|
+| Replay | Plays saved runs of the same scenario side by side, with a timeline of people waiting | Open `viewer.html` in a browser and drag result files onto it |
+| Live | Runs the chosen algorithms now; drag from one floor to another to add people | `python -m elevsim.serve`, then open the address it prints |
+| Analysis | First charts from a benchmark file (draft: metrics not decided yet) | Drag a file made by `python -m elevsim.bench` onto the tab |
+
+Make result files and a benchmark file with:
 
 ```text
-python -m elevsim.run Scenarios/example.json Algorithms.fifo:Fifo --out runs/
+python -m elevsim.run Scenarios/example.json Algorithms.fifo:Fifo Algorithms.look_early_reversal:LookEarlyReversal --out runs/
+python -m elevsim.run Scenarios/example.json Algorithms.look_early_reversal:LookEarlyReversal --no-camera --out runs/
+python -m elevsim.bench Algorithms.fifo:Fifo Algorithms.look_early_reversal:LookEarlyReversal --floors 20 --seeds 2 -o runs/bench.json
 ```
 
-It shows the building with each car's position, doors, direction lamp, riders and capacity, the lit hall and car
-buttons, each car's plan, the events of every tick, the algorithm's debug output and the run's metrics. Play, pause,
-step and seek with the controls or the keyboard.
+In each column: cars show riders (for example `3/8`) and direction; green means doors open and a red outline means
+full. Red dots with a number are people waiting on that floor. The blue line and dots are the car's plan. "Details"
+(Replay) shows the whole-run metrics, plans, recent events and the algorithm's debug output.
+
+When served (`elevsim.serve`), Live's "Save" writes the runs to `runs/` so they can be replayed, and Analysis opens
+`runs/bench.json` automatically if it exists.
 
 See [docs/spec.md](../docs/spec.md) section 10 for details.
