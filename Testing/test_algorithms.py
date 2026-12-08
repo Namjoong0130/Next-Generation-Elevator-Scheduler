@@ -72,6 +72,16 @@ class EveryAlgorithm(unittest.TestCase):
                     a, b = run(alg, sc, record=False), run(alg, sc, record=False)
                     self.assertEqual(a.stop_sequences(), b.stop_sequences())
 
+    def test_full_car_drops_off_before_picking_up(self):
+        # Two people fill the car at 1 (going to 10); the person at 5 is fetched
+        # after the drop-off, never left behind on the way up.
+        sc = scenario([[0, 1, 10, 2], [1, 5, 8, 1]], floors=20, capacity=2)
+        for alg_name in ("FreeRouteInsertion", "LookEarlyReversal"):
+            with self.subTest(algorithm=alg_name):
+                r = run(ALGORITHMS[alg_name], sc)
+                self.assertEqual(r.metrics()["left_behind"], 0)
+                self.assertEqual(r.metrics()["undelivered"], 0)
+
 
 class FreeRouteInsertionTests(unittest.TestCase):
     def setUp(self):
