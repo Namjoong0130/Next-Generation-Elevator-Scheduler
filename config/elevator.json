@@ -1,0 +1,13 @@
+{
+  "time_model": {
+    "kind": "realistic",
+    "floor_height": 4.0,
+    "v_max": 1.5,
+    "accel": 1.0,
+    "decel": null,
+    "door_open": 1.8,
+    "dwell": 3.0,
+    "door_close": 2.9,
+    "tick_seconds": 0.5
+  }
+}

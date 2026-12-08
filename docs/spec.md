@@ -104,9 +104,10 @@ Time advances in integer **ticks**. All durations below are in ticks. `time_mode
 real-world length of a tick; the simulator itself never uses it in the simple model, but the viewer shows seconds with
 it.
 
-The scenario's `time_model` selects one of two models with `kind`:
+The scenario's `time_model` selects one of two models with `kind`. New scenarios use the realistic model with the
+values in `config/elevator.json` (4.1.1); a scenario file always keeps its own values.
 
-**`"simple"` (default, used when `kind` is omitted).**
+**`"simple"` (used when `kind` is omitted, and by `generate --simple`).**
 
 | Parameter | Default | Meaning |
 |---|---|---|
@@ -132,6 +133,23 @@ profile's duration rounded up to whole ticks. One opening keeps the doors busy f
 `T_stop = ceil((door_open + dwell + door_close) / tick_seconds)` ticks. A moving car can only halt at floors it can
 still brake for (4.4). Everything else in this section is the same for both models; where the text says `T_floor` or
 `T_stop`, read "the travel time" and "the door time" for the realistic model.
+
+#### 4.1.1 Elevator config
+
+`config/elevator.json` holds one `time_model` object in the format above. It is the single place to change the
+building's floor heights, speed, acceleration, door times and seconds per tick:
+
+```json
+{ "time_model": { "kind": "realistic", "floor_height": 4.0, "v_max": 1.5, "accel": 1.0, "decel": null,
+                  "door_open": 1.8, "dwell": 3.0, "door_close": 2.9, "tick_seconds": 0.5 } }
+```
+
+`elevsim.config.default_time_model()` reads it. `generate` uses it unless it is given `T_floor` / `T_stop` or a
+`time_model`; so do `python -m elevsim.generate` (unless `--simple`), `elevsim.bench` and the Live server (read at
+every start). Generated scenarios write the values in full, so later edits to the config do not change them. Missing
+keys take the defaults of the table above; a missing file means the realistic defaults; unknown keys are an error.
+A list `floor_height` only fits buildings with that many floors. The environment variable `ELEVSIM_CONFIG` points to
+another file.
 
 ### 4.2 Elevator state
 
@@ -522,6 +540,7 @@ must be built from `ctx` only**, so that the trained policy can run as a normal 
 python -m elevsim.run Scenarios/example.json Algorithms.fifo:Fifo [more algorithms] --out runs/ [--no-camera]
 python -m elevsim.grader runs/*.json [--csv table.csv]
 python -m elevsim.generate --floors 100 --elevators 2 --duration 3600 --rate 0.05 --pattern uniform --seed 1 -o Scenarios/u1.json
+python -m elevsim.generate ... --simple [--t-floor 1 --t-stop 2]      # simple model instead of config/elevator.json
 python -m elevsim.bench Algorithms.fifo:Fifo [more algorithms] --floors 20 100 --rates 0.02 0.05 --seeds 2 -o runs/bench.json
 python -m elevsim.serve [--port 8000]
 ```
@@ -529,6 +548,10 @@ python -m elevsim.serve [--port 8000]
 `elevsim.bench` runs every algorithm, with and without cameras, on generated scenarios (every combination of
 `--floors`, `--patterns`, `--rates` and `--seeds`) and saves one file of metrics for the viewer's Analysis tab.
 `elevsim.serve` serves the viewer on 127.0.0.1 with its Live tab (Section 10).
+
+`generate`'s `--duration` and `--rate` are in ticks (0.5 s with the config's values). `elevsim.run` and
+`elevsim.grader` print wait and journey times in seconds (ticks × `tick_seconds`); the metrics themselves stay in ticks,
+with `tick_seconds` added to them.
 
 `elevsim.run` runs every algorithm on the scenario, prints a comparison table and saves each result as
 `<out>/<scenario>__<Algorithm>.json` (`__nocam` is added with `--no-camera`; a repeated algorithm name gets `-2`,
@@ -566,6 +589,8 @@ A saved `RunResult` is one JSON file:
 Each is reported as mean, median, 95th percentile and maximum, over **delivered passengers**. The grader also reports
 the **long-wait ratio**: the share of delivered passengers whose wait exceeds a threshold (default 60 ticks).
 Undelivered passengers are reported separately; a run with any of them should not be ranked on time metrics alone.
+The metrics also carry `tick_seconds` (from the scenario) to turn them into seconds; the comparison tables do that
+for wait and journey times.
 
 ### 9.2 System metrics
 
@@ -602,8 +627,8 @@ floor would be shorter than 30 px the building scrolls instead (the row of names
 - **Live:** `python -m elevsim.serve` (from the project root) serves the page and runs the chosen algorithms (up to
   four) on the same building. Drag from one floor to another to add people (or click the start floor, then the
   destination); every algorithm gets exactly the same people, through `Simulator.add_people`. The first people start
-  the clock; after that only the Start/Pause button does. "Save" writes every run as a result file under `runs/` for
-  the Replay tab.
+  the clock; after that only the Start/Pause button does. The building uses `config/elevator.json`; the speed is a
+  multiple of real time (1× = real time). "Save" writes every run as a result file under `runs/` for the Replay tab.
 - **Analysis (draft):** opens a file made by `python -m elevsim.bench` (many generated scenarios × algorithms × camera
   on/off, metrics only) and draws a few first charts. Which metrics to compare and how is not decided yet.
 
@@ -623,7 +648,7 @@ Acceleration, maximum speed, braking distance and real floor heights are done: t
 ## 12. Open questions
 
 1. Capacity value of the library elevator.
-2. Default values of `T_floor` and `T_stop`, and the long-wait threshold. The library's real storey heights, rated
-   speed and door times for the realistic model (defaults in [physics.md](physics.md)).
+2. The library's real storey heights, rated speed, acceleration and door times, to put in `config/elevator.json`
+   (current values and their sources in [physics.md](physics.md)). The long-wait threshold (60 ticks, which is 30 s at 0.5 s per tick).
 3. Start floors of the elevators (default: all at floor 1).
 4. Scenario-specific score functions.

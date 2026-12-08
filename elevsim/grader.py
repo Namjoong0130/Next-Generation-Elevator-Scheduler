@@ -61,6 +61,7 @@ def compute_metrics(result, long_wait: int = 60) -> dict:
     m["floors_travelled"] = sum(s["floors_travelled"] for s in stats)
     m["stops"] = sum(s["stops"] for s in stats)
     m["reversals"] = sum(s["reversals"] for s in stats)
+    m["tick_seconds"] = (result.scenario.get("time_model") or {}).get("tick_seconds", 1.0)
     return m
 
 
@@ -72,6 +73,7 @@ TABLE_COLUMNS = [
     ("long wait", "long_wait_ratio"), ("floors", "floors_travelled"), ("stops", "stops"),
     ("reversals", "reversals"), ("left behind", "left_behind"),
 ]
+SECONDS_COLUMNS = {"wait_mean", "wait_p95", "wait_max", "journey_mean", "journey_p95"}   # shown in seconds
 
 
 def _fmt(v) -> str:
@@ -86,8 +88,14 @@ def _fmt(v) -> str:
 
 def format_table(rows: Iterable[dict]) -> str:
     rows = list(rows)
-    header = [h for h, _ in TABLE_COLUMNS]
-    body = [[_fmt(r.get(k)) for _, k in TABLE_COLUMNS] for r in rows]
+    header = [h + " (s)" if k in SECONDS_COLUMNS else h for h, k in TABLE_COLUMNS]
+
+    def cell(r, k):
+        v = r.get(k)
+        if k in SECONDS_COLUMNS and isinstance(v, (int, float)) and not isinstance(v, bool):
+            v = float(v) * r.get("tick_seconds", 1.0)
+        return _fmt(v)
+    body = [[cell(r, k) for _, k in TABLE_COLUMNS] for r in rows]
     widths = [max(len(c) for c in col) for col in zip(header, *body)]
     lines = ["  ".join(h.ljust(w) for h, w in zip(header, widths)),
              "  ".join("-" * w for w in widths)]

@@ -8,26 +8,32 @@ Patterns:
     up_peak    80% of trips start at the lobby (morning)
     down_peak  80% of trips end at the lobby (evening)
     lunch      40% to the lobby, 40% from the lobby, 20% between other floors
+
+The elevator's time values (floor heights, speed, acceleration, door times, seconds per tick) come from
+config/elevator.json; --simple uses the simple model with --t-floor / --t-stop instead.
 """
 
 from __future__ import annotations
 
 import argparse
+from dataclasses import replace
 import random
 import sys
 
-from .physics import RealisticTimeModel, TimeModel
+from .config import default_time_model
+from .physics import TimeModel
 from .scenario import Scenario
 
 PATTERNS = ("uniform", "up_peak", "down_peak", "lunch")
 
 
 def generate(num_floors: int, num_elevators: int, duration: int, rate: float, pattern: str = "uniform",
-             seed: int = 0, lobby: int = 1, max_group: int = 1, T_floor: int = 1, T_stop: int = 2,
+             seed: int = 0, lobby: int = 1, max_group: int = 1, T_floor: int = None, T_stop: int = None,
              name: str = None, capacity: int = None, time_model=None) -> Scenario:
     """Poisson arrivals with ``rate`` requests per tick over ``[0, duration)``.
 
-    ``time_model`` (a TimeModel or RealisticTimeModel) replaces ``T_floor`` / ``T_stop`` when given.
+    The time model is ``time_model`` when given; else the simple model when ``T_floor`` or ``T_stop`` is given
+    (the other one taking its default, 1 or 2); else the one in config/elevator.json.
     """
     if pattern not in PATTERNS:
         raise ValueError(f"pattern must be one of {PATTERNS}")
@@ -58,13 +64,18 @@ def generate(num_floors: int, num_elevators: int, duration: int, rate: float, pa
         requests.append((int(t), s, d, rng.randint(1, max_group)))
         t += rng.expovariate(rate)
 
+    if time_model is None:
+        if T_floor is None and T_stop is None:
+            time_model = default_time_model()
+        else:
+            time_model = TimeModel(1 if T_floor is None else T_floor, 2 if T_stop is None else T_stop)
     return Scenario(
         name=name or f"{pattern}-f{num_floors}-e{num_elevators}-s{seed}",
         num_floors=num_floors,
         num_elevators=num_elevators,
         requests=requests,
         start_floors=[lobby] * num_elevators,
-        time_model=time_model if time_model is not None else TimeModel(T_floor, T_stop),
+        time_model=time_model,
         seed=seed,
         capacity=capacity,
     )
@@ -80,25 +91,25 @@ def main(argv=None) -> int:
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--lobby", type=int, default=1)
     ap.add_argument("--max-group", type=int, default=1, help="n_i is uniform in [1, max-group]")
-    ap.add_argument("--t-floor", type=int, default=1)
-    ap.add_argument("--t-stop", type=int, default=2)
+    ap.add_argument("--simple", action="store_true",
+                    help="simple time model (--t-floor / --t-stop) instead of config/elevator.json")
+    ap.add_argument("--t-floor", type=int, default=1, help="with --simple: ticks per floor")
+    ap.add_argument("--t-stop", type=int, default=2, help="with --simple: ticks the doors stay open")
     ap.add_argument("--capacity", type=int, default=None, help="people per car (default: unlimited)")
-    ap.add_argument("--realistic", action="store_true",
-                    help="realistic time model with default values (docs/physics.md) instead of --t-floor/--t-stop")
     ap.add_argument("--tick-seconds", type=float, default=None,
-                    help="seconds per tick (default: 1 for the simple model, 0.5 for --realistic)")
+                    help="seconds per tick (default: the config's, or 1 with --simple)")
     ap.add_argument("--name")
     ap.add_argument("-o", "--out", required=True)
     args = ap.parse_args(argv)
 
-    tm = None
-    if args.realistic:
-        tm = RealisticTimeModel() if args.tick_seconds is None else RealisticTimeModel(tick_seconds=args.tick_seconds)
-    elif args.tick_seconds is not None:
-        tm = TimeModel(args.t_floor, args.t_stop, args.tick_seconds)
+    if args.simple:
+        tm = TimeModel(args.t_floor, args.t_stop, 1.0 if args.tick_seconds is None else args.tick_seconds)
+    else:
+        tm = default_time_model()
+        if args.tick_seconds is not None:
+            tm = replace(tm, tick_seconds=args.tick_seconds)
     sc = generate(args.floors, args.elevators, args.duration, args.rate, args.pattern, args.seed,
-                  args.lobby, args.max_group, args.t_floor, args.t_stop, args.name,
-                  args.capacity, tm)
+                  args.lobby, args.max_group, name=args.name, capacity=args.capacity, time_model=tm)
     sc.save(args.out)
     print(f"{args.out}: {len(sc.requests)} requests, {sum(r.n for r in sc.requests)} passengers")
     return 0

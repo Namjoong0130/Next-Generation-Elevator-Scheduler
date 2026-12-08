@@ -5,6 +5,8 @@
 
 The viewer's Analysis tab opens the file. Which metrics to compare and how is not decided yet, so the file
 keeps every run's full metrics and its scenario parameters; the tab only draws a first chart from them.
+The scenarios use the time model in config/elevator.json; metrics are in ticks (``tick_seconds`` in each run's
+scenario parameters converts them to seconds).
 """
 
 from __future__ import annotations
@@ -32,7 +34,8 @@ def bench(algorithms, floors, patterns, rates, seeds, camera_modes, cars=2, capa
         sc = generate(F, cars, duration, rate, pattern=pattern, seed=seed, max_group=max_group, capacity=capacity,
                       name=f"{pattern}-f{F}-r{rate}-s{seed}")
         params = {"name": sc.name, "pattern": pattern, "floors": F, "cars": cars, "rate": rate, "seed": seed,
-                  "capacity": capacity, "duration": duration, "max_group": max_group}
+                  "capacity": capacity, "duration": duration, "max_group": max_group,
+                  "time_model": sc.time_model.kind, "tick_seconds": sc.time_model.tick_seconds}
         for spec, camera in itertools.product(algorithms, camera_modes):
             result = run(load_algorithm(spec), sc, record=False, camera=camera)
             metrics = {k2: (None if isinstance(v, float) and v != v else v) for k2, v in result.metrics().items()}

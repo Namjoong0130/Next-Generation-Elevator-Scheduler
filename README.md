@@ -59,10 +59,13 @@ cameras), but never anyone's destination before they board. Running with `camera
 waiting counts, as in a conventional controller. Each algorithm is a subclass of `elevsim.Algorithm` that edits each
 car's plan of stops; the simulator drives the cars.
 
-Each scenario picks a time model: the default simple model (one floor per `T_floor` ticks, no acceleration) or a
-realistic one with floor heights in metres, acceleration, maximum speed, braking distance and door times in seconds
-(`"time_model": {"kind": "realistic", ...}`). See [docs/physics.md](docs/physics.md) for its parameters, default
-values and sources. `python -m elevsim.generate ... --realistic` writes a scenario that uses it.
+**Elevator values in one place.** [config/elevator.json](config/elevator.json) holds the building's floor height,
+maximum speed, acceleration, door times and seconds per tick. New scenarios (`elevsim.generate`, `elevsim.bench`, the
+Live tab) use the realistic time model with these values: acceleration, braking distance and times in seconds. Edit
+the file to change them; each scenario file keeps the values it was made with, so old scenarios and results do not
+change. `--simple` gives the simple model instead (one floor per `T_floor` ticks, no acceleration), which
+[Scenarios/example.json](Scenarios/example.json) uses. See [docs/physics.md](docs/physics.md) for the parameters,
+the values and their sources. Run tables show wait and journey times in seconds.
 
 See [Algorithms/README.md](Algorithms/README.md) for the rules every algorithm file follows.
 
@@ -125,6 +128,7 @@ These are initial assumptions and may change as needed.
 ```
 Elevator-Scheduler/
 ├── README.md          this file
+├── config/          elevator.json: floor heights, speed, acceleration, door times (see docs/physics.md)
 ├── elevsim/           shared simulator, grader, scenario generator, benchmark and live server (see docs/spec.md)
 ├── Algorithms/        one file per scheduling algorithm (see Algorithms/README.md)
 ├── Scenarios/         scenario JSON files

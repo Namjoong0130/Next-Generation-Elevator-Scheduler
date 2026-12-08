@@ -21,6 +21,9 @@ In each column: cars show riders (for example `3/8`) and direction; green means 
 full. Red dots with a number are people waiting on that floor. The blue line and dots are the car's plan. "Details"
 (Replay) shows the whole-run metrics, plans, recent events and the algorithm's debug output.
 
+Times are shown in seconds when the scenario has `tick_seconds` (every scenario made from `config/elevator.json`).
+Live uses the values in `config/elevator.json`; its speed is a multiple of real time (1× = real time).
+
 When served (`elevsim.serve`), Live's "Save" writes the runs to `runs/` so they can be replayed, and Analysis opens
 `runs/bench.json` automatically if it exists.
 

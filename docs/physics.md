@@ -4,11 +4,13 @@
 
 | `kind` | Positions | Motion | Doors |
 |---|---|---|---|
-| `"simple"` (default) | Integer units, `T_floor` per floor | One unit per tick, no acceleration | `T_stop` ticks |
-| `"realistic"` | Metres (floor heights) | Trapezoidal speed profile: acceleration, maximum speed, braking | Opening + dwell + closing, in seconds |
+| `"simple"` | Integer units, `T_floor` per floor | One unit per tick, no acceleration | `T_stop` ticks |
+| `"realistic"` (used for new scenarios) | Metres (floor heights) | Trapezoidal speed profile: acceleration, maximum speed, braking | Opening + dwell + closing, in seconds |
 
-The simple model is unchanged and stays the default. This page describes the realistic model, the values chosen for
-it and where they come from.
+New scenarios use the realistic model with the values in **[config/elevator.json](../config/elevator.json)**, the one
+file to edit when the team measures the library's elevators (spec 4.1.1). The simple model is unchanged; a scenario
+file without `kind` (such as `Scenarios/example.json`) and `generate --simple` use it. This page describes the
+realistic model, the values in the config and where they come from.
 
 ## 1. Scenario format
 
@@ -79,8 +81,10 @@ The braking distance at 1.5 m/s is 1.125 m, so a car cruising between floors can
 
 ## 3. Values and sources
 
-The POSTECH library's own figures are not known. Every value is a parameter of the scenario; the defaults are typical
-values for a low-rise passenger elevator.
+The POSTECH library's own figures are not known yet. The values in `config/elevator.json` (the same as the defaults)
+are typical values for a low-rise passenger elevator; replace them there once the real ones are measured (the rated
+speed is on the car's nameplate and in the national elevator registry; acceleration can be measured with a phone's
+accelerometer; door times with a stopwatch).
 
 | Parameter | Value | Basis |
 |---|---|---|

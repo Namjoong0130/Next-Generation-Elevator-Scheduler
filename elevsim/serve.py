@@ -9,7 +9,9 @@ standard library is used. The server listens on 127.0.0.1 only.
 API (JSON):
     GET  /api/info            algorithms (module:Class) that can be used
     POST /api/live/start      {"algorithms": [...], "floors", "cars", "capacity", "camera", "speed"}
-    POST /api/live/control    {"action": "pause" | "resume" | "step", "speed": ticks per second}
+    POST /api/live/control    {"action": "pause" | "resume" | "step", "speed": times real time (1 = real time)}
+
+The building uses the time model in config/elevator.json (read again at every start).
     POST /api/live/people     {"s": floor, "d": floor, "n": people}
     POST /api/live/save       save every run as a result file under runs/ (open them in the Replay tab)
     GET  /api/live/stream     server-sent events: "init" once, then "tick" with every run's frame
@@ -31,6 +33,7 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from .algorithm import Algorithm
+from .config import default_time_model
 from .result import _json_safe
 from .scenario import Scenario
 from .simulator import Simulator
@@ -72,7 +75,8 @@ class Live:
         self.sims: list = []
         self.labels: list = []
         self.running = False
-        self.speed = 2.0
+        self.speed = 2.0            # times real time
+        self.tick_seconds = 1.0
         self.subscribers: list = []
         self.init_msg = None
         threading.Thread(target=self._loop, daemon=True).start()
@@ -86,7 +90,8 @@ class Live:
         floors, cars = int(cfg.get("floors", 10)), int(cfg.get("cars", 2))
         capacity = cfg.get("capacity")
         scenario = Scenario(name="live", num_floors=floors, num_elevators=cars, requests=[],
-                            capacity=None if capacity in (None, "", 0) else int(capacity), max_time=10 ** 9)
+                            capacity=None if capacity in (None, "", 0) else int(capacity), max_time=10 ** 9,
+                            time_model=default_time_model())
         sims, labels = [], []
         for spec in specs:
             sim = Simulator(scenario, load_class(spec)(), record=True, camera=camera)
@@ -95,8 +100,9 @@ class Live:
             labels.append(sim.result().algorithm + ("" if camera else " (no camera)"))
         with self.lock:
             self.sims, self.labels = sims, labels
+            self.tick_seconds = scenario.time_model.tick_seconds
             self.running = False
-            self.speed = float(cfg.get("speed", self.speed))
+            self.speed = max(0.1, min(100.0, float(cfg.get("speed", self.speed))))
             self.init_msg = {"scenario": scenario.to_dict(), "runs": labels, "camera": camera}
             self._publish("init", self.init_msg)
             self._publish_tick()
@@ -147,16 +153,19 @@ class Live:
         next_at = time.monotonic()
         while True:
             with self.lock:
-                running, speed = self.running and bool(self.sims), self.speed
+                running, ticks_per_s = self.running and bool(self.sims), self.speed / self.tick_seconds
             if not running:
                 time.sleep(0.05)
                 next_at = time.monotonic()
                 continue
-            next_at += 1.0 / speed
+            next_at += 1.0 / ticks_per_s
             with self.lock:
                 if self.running:
                     self._step()
-            time.sleep(max(0.0, next_at - time.monotonic()))
+            now = time.monotonic()
+            if next_at < now - 0.5:      # too far behind (a slow algorithm): do not rush to catch up
+                next_at = now
+            time.sleep(max(0.0, next_at - now))
 
     def _step(self):
         for sim in self.sims:

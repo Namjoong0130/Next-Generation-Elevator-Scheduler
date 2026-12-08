@@ -160,8 +160,8 @@ body.dragging #drop { display: flex; }
     <span id="lMsg" class="muted"></span>
     <span class="grow"></span>
     <button id="lRush">Random rush</button>
-    <select id="lSpeed"><option value="1">1 tick/s</option><option value="2" selected>2 ticks/s</option><option value="5">5 ticks/s</option>
-      <option value="10">10 ticks/s</option><option value="20">20 ticks/s</option></select>
+    <select id="lSpeed" title="Speed (1× = real time)"><option value="1">1×</option><option value="2" selected>2×</option><option value="5">5×</option>
+      <option value="10">10×</option><option value="30">30×</option></select>
     <span id="lTime" class="tnum muted">–</span>
   </div></div>
 </section>
@@ -619,7 +619,7 @@ const Live = {
   },
   frac() {           // how far the cars have moved from the previous frame to the latest one (0..1)
     if (!this.tickAt) return 1;
-    return Math.min(1, (performance.now() - this.tickAt) / 1000 * (this.status.speed || 1));
+    return Math.min(1, (performance.now() - this.tickAt) / 1000 * (this.status.speed || 1) / (tickSec(this.scenario) || 1));
   },
   render() {
     const box = $("lBox");
@@ -698,8 +698,8 @@ addEventListener("keydown", (e) => {
 // ------------------------------------------------------------------ Analysis (draft)
 const A = {
   data: null,
-  METRICS: [["wait_mean", "Average wait"], ["wait_p95", "Wait p95"], ["wait_max", "Max wait"], ["journey_mean", "Average journey"],
-            ["ride_mean", "Average ride"], ["floors_travelled", "Floors travelled"], ["stops", "Stops"], ["long_wait_ratio", "Long waits"]],
+  METRICS: [["wait_mean", "Average wait (s)"], ["wait_p95", "Wait p95 (s)"], ["wait_max", "Max wait (s)"], ["journey_mean", "Average journey (s)"],
+            ["ride_mean", "Average ride (s)"], ["floors_travelled", "Floors travelled"], ["stops", "Stops"], ["long_wait_ratio", "Long waits"]],
   load(text, name) {
     try {
       const d = JSON.parse(text);
@@ -718,7 +718,9 @@ const A = {
     const algos = [...new Set(runs.map((r) => r.algorithm))];
     const patterns = [...new Set(runs.map((r) => r.scenario.pattern))];
     const mean = (xs) => { const v = xs.filter((x) => x != null); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
-    const val = (r) => r.metrics[metric];
+    // times in seconds when the bench recorded the tick length (ride and wait metrics are in ticks)
+    const secs = /^(wait|journey|ride)_/.test(metric);
+    const val = (r) => r.metrics[metric] == null ? null : r.metrics[metric] * (secs ? (r.scenario.tick_seconds || 1) : 1);
     $("aMeta").textContent = `${this.name} · ${runs.length} runs · ${new Set(runs.map((r) => r.scenario.name)).size} scenarios · ${this.data.created || ""}`;
     const series = [];
     algos.forEach((a, i) => [true, false].forEach((cam) => {
