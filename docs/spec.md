@@ -67,7 +67,7 @@ docs/             # spec.md (this file), fifo.md
   "num_floors": 100,
   "num_elevators": 2,
   "start_floors": [1, 1],
-  "time_model": { "T_floor": 1, "T_stop": 2 },
+  "time_model": { "T_floor": 1, "T_stop": 2, "tick_seconds": 1.0 },
   "max_time": 20000,
   "seed": 0,
   "capacity": 15,
@@ -85,8 +85,9 @@ docs/             # spec.md (this file), fifo.md
   - `n_i`: number of people (≥ 1, optional, default 1). The simulator expands a request into `n_i` passengers with the
     same `t`, `s`, `d`.
 - Floors are numbered **1 to `num_floors`**.
-- Validation: `1 ≤ s, d ≤ num_floors`, `s ≠ d`, `n ≥ 1`, `t ≥ 0`, `T_floor ≥ 1`, `T_stop ≥ 1`, `capacity ≥ 1` (or
-  `null`). Unknown keys (for example a misspelled `capacity`) are an error too. Invalid input raises an error before
+- Validation: `1 ≤ s, d ≤ num_floors`, `s ≠ d`, `n ≥ 1`, `t ≥ 0`, `T_floor ≥ 1`, `T_stop ≥ 1`, `tick_seconds > 0`,
+  `capacity ≥ 1` (or `null`), and the realistic model's parameters (4.1). Unknown keys (for example a misspelled
+  `capacity`, also inside `time_model`) are an error too. Invalid input raises an error before
   the run starts.
 - Requests are processed in order of `t`, and in file order when `t` is the same.
 - Defaults: `start_floors` all 1, `time_model` as below, `max_time` (omitted or `null`) = last request time + 10000,
@@ -99,14 +100,38 @@ docs/             # spec.md (this file), fifo.md
 
 ### 4.1 Time
 
-Time advances in integer **ticks**. One tick has no fixed real-world unit. All durations below are in ticks.
+Time advances in integer **ticks**. All durations below are in ticks. `time_model.tick_seconds` (default 1.0) gives the
+real-world length of a tick; the simulator itself never uses it in the simple model, but the viewer shows seconds with
+it.
+
+The scenario's `time_model` selects one of two models with `kind`:
+
+**`"simple"` (default, used when `kind` is omitted).**
 
 | Parameter | Default | Meaning |
 |---|---|---|
 | `T_floor` | 1 | Ticks to move one floor |
 | `T_stop` | 2 | Ticks the doors stay open each time they are opened (doors and boarding together, independent of how many people) |
+| `tick_seconds` | 1.0 | Seconds per tick (display only) |
 
 There is no acceleration and no difference between moving up and down. Starting and halting take no time.
+
+**`"realistic"`** ([physics.md](physics.md) has the details, the default values and their sources).
+
+| Parameter | Default | Meaning |
+|---|---|---|
+| `floor_height` | 4.0 | Storey height in metres: one number, or a list of `num_floors − 1` numbers |
+| `v_max` | 1.5 | Maximum speed (m/s) |
+| `accel` | 1.0 | Acceleration (m/s²) |
+| `decel` | `null` | Deceleration (m/s²); `null` = `accel` |
+| `door_open`, `dwell`, `door_close` | 1.8, 3.0, 2.9 | Door opening, fully open and closing times (s) |
+| `tick_seconds` | 0.5 | Seconds per tick |
+
+Cars move along trapezoidal speed profiles (accelerate, cruise at `v_max`, brake), sampled every tick; a trip takes its
+profile's duration rounded up to whole ticks. One opening keeps the doors busy for
+`T_stop = ceil((door_open + dwell + door_close) / tick_seconds)` ticks. A moving car can only halt at floors it can
+still brake for (4.4). Everything else in this section is the same for both models; where the text says `T_floor` or
+`T_stop`, read "the travel time" and "the door time" for the realistic model.
 
 ### 4.2 Elevator state
 
@@ -121,7 +146,7 @@ So `idle` means "free for new work", and `moving` means "busy with closed doors"
 
 Each elevator also has:
 
-- `position`: current position in floors (a float; always an integer while `T_floor = 1`)
+- `position`: current position in floors (a float; always an integer while `T_floor = 1` in the simple model)
 - `floor`: the floor it is at or passing, or `None` between floors
 - `motion`: `UP`, `DOWN` or `None` (halted)
 - `target`: the floor it is travelling to, or `None`. Normally the first stop of its plan; when an empty plan makes
@@ -177,12 +202,15 @@ fields if an algorithm needs them.)
 
 ### 4.4 Stoppable floors
 
-A moving car **cannot halt at the floor it is currently passing.** In the current time model, the next stoppable floor
-of a moving car is the next floor ahead in its direction of motion. A halted car can go to any floor.
+A moving car **cannot halt at the floor it is currently passing.** In the simple model, the next stoppable floor of a
+moving car is the next floor ahead in its direction of motion. In the realistic model it is the nearest floor ahead
+that is at least the braking distance `v² / (2 · decel)` away (or the floor the car is already braking for), so a fast
+car may skip several floors. A halted car can go to any floor.
 
 Algorithms must use the helpers `next_stoppable_floor()` and `can_stop_at()` instead of computing this themselves. A
-stop at a floor the car is passing is still valid: the car turns around for it (4.3). When braking distance is added
-later, only the helpers change.
+stop at a floor the car cannot stop at is still valid: the car halts at its next stoppable floor and turns around for
+it (4.3). In the realistic model, a car whose first stop changes to a floor it can still brake for replans from its
+current speed (it may brake earlier, or speed up again for a farther floor).
 
 ### 4.5 Opening the doors
 
@@ -245,7 +273,8 @@ For each tick `t = 0, 1, 2, …`:
    button again (4.6), and, with cameras, `waiting_changed` reports the counts that boarding changed.
 4. **Record** the frame for time `t`.
 5. **Step:** every car advances from `t` to `t + 1`. A car with open doors counts down its door time and does not move.
-   Otherwise it moves one floor per `T_floor` ticks toward its target.
+   Otherwise it moves toward its target: one floor per `T_floor` ticks (simple model), or one tick along its speed
+   profile (realistic model).
 
 Events produced in step 3 (for example `stop_served`, or `car_call_on` after boarding) have time `t` and are delivered
 at tick `t + 1`.
@@ -395,8 +424,11 @@ distances from physics parameters.**
 | `elev.can_stop_at(floor)` | Whether the car can halt at `floor` without a turnaround |
 | `elev.eta(floor)` | Tick at which the car would arrive at `floor` if its plan were only that floor |
 | `elev.route_times(stops=None)` | List of `StopTime(arrive, depart)`, one per stop of `stops` (default: the current plan) |
-| `ctx.travel_time(a, b)` | Ticks to travel from a halt at `a` to a halt at `b` |
-| `ctx.stop_duration()` | Ticks the doors stay open after one opening |
+| `ctx.travel_time(a, b)` | Ticks to travel from a halt at `a` to a halt at `b` (including acceleration and braking in the realistic model) |
+| `ctx.stop_duration()` | Ticks the doors stay open after one opening (`T_stop`) |
+
+In the realistic model, travel times are not proportional to the distance (`travel_time(1, 3)` is less than
+`2 · travel_time(1, 2)`), so do not derive one from another: ask the helpers.
 
 **`eta(floor)` definition.** The earliest tick at which the car would be halted at `floor` if its plan were
 `[Stop(floor, open=False)]` from now: it includes the remaining door time and a turnaround if needed, and ignores
@@ -511,7 +543,7 @@ A saved `RunResult` is one JSON file:
 | `elevator_stats` | Per car: floors travelled, stops, reversals |
 | `stop_log` | Per car: `[time, floor, dir]` for every door opening |
 | `metrics` | Metrics at save time (for convenience) |
-| `frames` | One per tick (if recorded): cars (with their plans), hall calls, waiting counts, events, debug (NaN and infinities saved as `null`) |
+| `frames` | One per tick (if recorded): cars (with their plans), hall calls, waiting counts, events, debug (NaN and infinities saved as `null`). Each car's `pos` is in floor units (1 = floor 1) in both time models; realistic runs add each car's `speed` in m/s |
 
 `RunResult.load` rejects files that are not `elevsim-result` or whose `version` is newer than this elevsim.
 
@@ -563,15 +595,19 @@ algorithm too (`ctx.waiting`, `elev.load`), unless the run was made without came
 
 ## 11. Planned extensions (algorithms do not change)
 
+Acceleration, maximum speed, braking distance and real floor heights are done: the realistic time model (4.1,
+[physics.md](physics.md)).
+
 | Extension | Where it changes |
 |---|---|
-| Acceleration and braking distance | `physics.py` (simulator and helpers) |
 | Boarding time per passenger | Simulator only |
+| Jerk-limited (S-curve) motion | `physics.py` (simulator and helpers) |
 | Scenario generators for exam, non-exam and event days | `generate.py` |
 
 ## 12. Open questions
 
 1. Capacity value of the library elevator.
-2. Default values of `T_floor` and `T_stop`, and the long-wait threshold.
+2. Default values of `T_floor` and `T_stop`, and the long-wait threshold. The library's real storey heights, rated
+   speed and door times for the realistic model (defaults in [physics.md](physics.md)).
 3. Start floors of the elevators (default: all at floor 1).
 4. Scenario-specific score functions.

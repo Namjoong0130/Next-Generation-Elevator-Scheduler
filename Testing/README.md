@@ -22,6 +22,7 @@ the tests above; without pytest, unittest discovery skips them.
 | --- | --- |
 | `test_algorithms.py` | Common tests run on every algorithm, plus tests specific to free_route_insertion and look_early_reversal (unittest) |
 | `test_sim.py` | Simulator, plans, capacity, hall cameras, route timing, grader and FIFO (pytest) |
+| `test_realistic.py` | Realistic time model: travel times by hand, braking and stoppable floors, `route_times` against the simulation on random plans and parameters, every algorithm delivers everyone, scenario format (pytest) |
 
 ## Common tests (every algorithm)
 
