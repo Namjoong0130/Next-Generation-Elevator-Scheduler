@@ -8,7 +8,7 @@ their results can be compared fairly.
 
 | Algorithm | Owner | File | Role in the comparison |
 | --- | --- | --- | --- |
-| SCAN | Jooyeong | TBD | Existing approach (assumed current library operation): sweeps end to end, serving calls on the way |
+| SCAN | Jooyeong | [scan.py](scan.py) | Existing approach (assumed current library operation): sweeps end to end, serving calls on the way |
 | LOOK | Aditi | TBD | Like SCAN but reverses at the last request instead of the end floor; candidate for event days |
 | FIFO | Chansol | [fifo.py](fifo.py) ([notes](../docs/fifo.md)) | Simple baseline: serves calls in arrival order |
 | Our Algorithm: free-route cost-based insertion | Namjoong | [free_route_insertion.py](free_route_insertion.py) | Proposed approach |
@@ -152,3 +152,15 @@ Debug output: `cost` (total forecast cost), `pending`, and `reversal_targets` (`
 cars currently reversing early).
 
 Tests for both are in [Testing/test_algorithms.py](../Testing/test_algorithms.py).
+
+
+## scan.py (SCAN, Jooyeong)
+
+- **SCAN:** Each elevator maintains its sweep direction until it reaches the terminal floor, serving car calls and matching directional hall calls along the way.
+- **Dispatch:** Hall calls are shared among elevators and dynamically reassigned at every tick. The leading elevator is preferred when multiple elevators can serve a call during their current sweep. Otherwise, the earliest ETA is used.
+- **Overtaking:** Hall call assignments are updated when the relative positions of elevators change.
+- **Capacity:** Full elevators skip pickup-only stops. Boarding, alighting, and repeated hall calls are handled by the simulator.
+- **People:** Hall camera information is not used.
+- **Parking:** Idle elevators at the same terminal floor are distributed between the terminal floors.
+
+Debug output: `direction`, `active`, `assigned`.

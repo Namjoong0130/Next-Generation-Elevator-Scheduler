@@ -49,7 +49,7 @@ much scheduling improves when the algorithm can use these counts.
 | Our Algorithm 2: LOOK with cost-based early reversal | Junho | [Algorithms/look_early_reversal.py](Algorithms/look_early_reversal.py) |
 | LOOK | Aditi | TBD |
 | FIFO | Chansol | [Algorithms/fifo.py](Algorithms/fifo.py) ([notes](docs/fifo.md)) |
-| SCAN | Jooyeong | TBD |
+| SCAN | Jooyeong | [Algorithms/scan.py](Algorithms/scan.py) |
 
 ## Simulator
 
