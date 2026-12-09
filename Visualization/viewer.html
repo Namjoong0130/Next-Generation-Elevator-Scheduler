@@ -18,6 +18,7 @@
   }
 }
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 html, body { height: 100%; margin: 0; }
 body { background: var(--bg); color: var(--ink); font: 13px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
        display: grid; grid-template-rows: auto 1fr; overflow: hidden; }
@@ -46,6 +47,49 @@ canvas.bld { display: block; }
         border: 1px solid var(--line); white-space: nowrap; }
 .chip i { width: 9px; height: 9px; border-radius: 50%; background: var(--c); }
 .chip button { border: 0; padding: 0 6px; background: transparent; color: var(--muted); }
+#live.view { grid-template-rows: minmax(0, 1fr); }
+.liveWrap { display: grid; grid-template-columns: 300px minmax(0, 1fr); min-height: 0; }
+.side { overflow: auto; padding: 12px; display: flex; flex-direction: column; gap: 12px; border-right: 1px solid var(--line); }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+.card h4 { margin: 0; font-size: 12px; font-weight: 650; letter-spacing: .03em; display: flex; justify-content: space-between; gap: 8px; }
+.card h4 span { font-weight: 400; }
+.fgrid { display: grid; grid-template-columns: 90px 1fr; gap: 8px; align-items: center; }
+.fgrid input[type=number] { width: 80px; }
+.seg.wide { display: flex; }
+.seg.wide button { flex: 1; }
+.row3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; }
+.chips { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+.stack { display: flex; flex-direction: column; gap: 6px; }
+.stack:empty { display: none; }
+.opts { display: flex; flex-direction: column; gap: 6px; }
+.opt { text-align: left; padding: 7px 10px; display: flex; flex-direction: column; gap: 2px; }
+.opt b { font-weight: 600; }
+.opt small { color: var(--muted); }
+.opt.on { border-color: var(--accent); background: var(--sel); box-shadow: inset 3px 0 0 var(--accent); }
+.hint { margin: 0; font-size: 12px; color: var(--muted); }
+.hint:empty { display: none; }
+.span2 { grid-column: 1 / -1; }
+.pbtn { display: inline-flex; align-items: center; gap: 6px; }
+.pbtn i, .ppanel h3 i { width: 9px; height: 9px; border-radius: 50%; background: var(--c); display: inline-block; }
+.ppanel { position: absolute; z-index: 6; top: 12px; left: 50%; transform: translateX(-50%); width: min(660px, calc(100% - 24px));
+          background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 10px 30px #0003; padding: 14px 16px; }
+.ppanel h3 { margin: 0 0 10px; font-size: 14px; display: flex; align-items: center; gap: 8px; }
+.formula { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: center; gap: 6px 10px; padding: 12px;
+           background: var(--bg); border-radius: 8px; font: 17px/1.3 "Cambria Math", "STIX Two Math", "Times New Roman", serif; }
+.formula .term { display: flex; flex-direction: column; align-items: center; }
+.formula .term small { font: 11px system-ui, sans-serif; color: var(--muted); border-top: 1px solid var(--line); margin-top: 5px;
+                       padding-top: 3px; align-self: stretch; text-align: center; }
+.formula b.sym { color: var(--accent); font-weight: 700; padding: 0 2px; border-radius: 3px; transition: background .12s; }
+.formula b.sym.hot { background: var(--accent); color: #fff; }
+.pnotes { margin: 6px 2px 12px; padding-left: 16px; font-size: 11px; color: var(--muted); }
+.pgrid { display: grid; grid-template-columns: auto 92px 1fr; gap: 6px 10px; align-items: center; }
+.pgrid .psym { font: 17px "Cambria Math", "Times New Roman", serif; text-align: right; color: var(--accent); font-weight: 700; }
+.pgrid input { width: 92px; }
+.pgrid small { color: var(--muted); }
+.pgrid small.hot { color: var(--ink); }
+.pgrid .psym.hot { background: var(--hl); border-radius: 4px; }
+.pactions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 14px; }
+.pactions .grow { flex: 1; }
 details.menu { position: relative; }
 details.menu summary { list-style: none; cursor: pointer; border: 1px solid var(--line); border-radius: 6px; padding: 4px 10px; background: var(--panel); }
 details.menu summary::-webkit-details-marker { display: none; }
@@ -131,39 +175,69 @@ body.dragging #drop { display: flex; }
 
 <!-- ============================================================== Live -->
 <section class="view" id="live">
-  <div class="bar">
-    <span id="lChips" style="display:flex;gap:6px;flex-wrap:wrap"></span>
-    <select id="lAdd"></select>
-    <span class="grow"></span>
-    <details class="menu" id="lSetup"><summary id="lSetupLabel">Building</summary><div>
-      <label for="lFloors">Floors</label><input id="lFloors" type="number" min="2" max="200" value="10">
-      <label for="lCars">Cars</label><input id="lCars" type="number" min="1" max="8" value="2">
-      <label for="lCap">Capacity</label><input id="lCap" type="number" min="0" max="50" value="8" title="0 = unlimited">
-      <button class="primary" id="lApply" style="grid-column:1/3">Apply and restart</button>
-    </div></details>
-    <div class="seg" id="lCam"><button data-v="1" class="on">Camera on</button><button data-v="0">off</button></div>
-    <button id="lRun" class="primary">▶ Start</button>
-    <button id="lReset" title="Restart with the same settings">Restart</button>
-    <button id="lSave" title="Save every run as a result file (open it in Replay)">Save</button>
-  </div>
-  <div class="stage">
-    <div class="canvasBox" id="lBox">
-      <canvas class="bld" id="lCanvas" style="cursor:crosshair"></canvas>
-      <div class="empty" id="lEmpty"><div id="lEmptyText"><strong>Live mode needs the local server</strong>
-        Run <code>python -m elevsim.serve</code> in the project folder and open the address it prints.</div></div>
+  <div class="liveWrap">
+    <aside class="side">
+      <div class="card">
+        <h4>1 · Test <span id="lSetupLabel" class="muted"></span></h4>
+        <div class="seg wide" id="lMode"><button data-v="general" class="on">General</button><button data-v="postech">Postech</button></div>
+        <div id="lGeneralBox" class="fgrid">
+          <label for="lFloors">Floors</label><input id="lFloors" type="number" min="2" max="200" value="10">
+          <label for="lCars">Cars</label><input id="lCars" type="number" min="1" max="8" value="2">
+          <label for="lCap">Capacity</label><input id="lCap" type="number" min="0" max="50" value="8" title="0 = unlimited">
+          <p class="hint span2">Random test: nobody arrives by itself. Press <b>Random rush</b> (box 4) to add 6 random groups
+            (half start at floor 1, the rest anywhere; random destinations; 1–3 people each), as often as you like, or
+            drag to add people yourself.</p>
+        </div>
+        <div id="lPostechBox" hidden>
+          <div id="lTests" class="opts"></div>
+          <p class="hint">Fixed building: floors 1–6, 2 cars, 12 people per car. People arrive by themselves, the same people for every algorithm.</p>
+        </div>
+        <div class="fgrid">
+          <span>Camera</span><div class="seg" id="lCam"><button data-v="1" class="on">On</button><button data-v="0">Off</button></div>
+        </div>
+        <button class="primary" id="lApply">Apply and restart</button>
+      </div>
+      <div class="card">
+        <h4>2 · Algorithms</h4>
+        <div id="lChips" class="chips"></div>
+        <select id="lAdd"></select>
+        <div id="lParams" class="stack"></div>
+      </div>
+      <div class="card">
+        <h4>3 · Run <span id="lTime" class="tnum muted"></span></h4>
+        <p class="hint">Each column shows <b>avg wait</b> and <b>energy</b> = floors travelled + 5 × door openings
+          (D + κ·S with κ = 5, the same for every algorithm).</p>
+        <div class="row3">
+          <button id="lRun" class="primary">▶ Start</button>
+          <button id="lReset" title="Restart with the same settings">Restart</button>
+          <button id="lSave" title="Save every run as a result file (open it in Replay)">Save</button>
+        </div>
+        <div class="fgrid">
+          <label for="lSpeed">Speed</label>
+          <select id="lSpeed" title="1× = real time"><option value="1">1×</option><option value="2" selected>2×</option><option value="5">5×</option>
+            <option value="10">10×</option><option value="30">30×</option></select>
+        </div>
+      </div>
+      <div class="card">
+        <h4>4 · Add people</h4>
+        <p class="hint" id="lPeopleHint"><b>Drag</b> from a floor to another floor in the building (or click two floors).</p>
+        <div class="fgrid">
+          <span>Per drag</span>
+          <div class="seg" id="lN"><button class="on">1</button><button>2</button><button>3</button><button>5</button></div>
+        </div>
+        <button id="lRush">Random rush (6 groups)</button>
+        <div id="lMsg" class="hint"></div>
+      </div>
+    </aside>
+    <div class="stage">
+      <div class="ppanel" id="lPanel" hidden></div>
+      <div class="canvasBox" id="lBox">
+        <canvas class="bld" id="lCanvas" style="cursor:crosshair"></canvas>
+        <div class="empty" id="lEmpty"><div id="lEmptyText"><strong>Live mode needs the local server</strong>
+          Run <code>python -m elevsim.serve</code> in the project folder and open the address it prints.</div></div>
+      </div>
     </div>
   </div>
-  <div class="bottom"><div class="row">
-    <span><b>Drag</b> from a floor to another floor to add people</span>
-    <span class="muted">per drag</span>
-    <div class="seg" id="lN"><button class="on">1</button><button>2</button><button>3</button><button>5</button></div>
-    <span id="lMsg" class="muted"></span>
-    <span class="grow"></span>
-    <button id="lRush">Random rush</button>
-    <select id="lSpeed" title="Speed (1× = real time)"><option value="1">1×</option><option value="2" selected>2×</option><option value="5">5×</option>
-      <option value="10">10×</option><option value="30">30×</option></select>
-    <span id="lTime" class="tnum muted">–</span>
-  </div></div>
 </section>
 
 <!-- ============================================================== Analysis -->
@@ -210,6 +284,10 @@ function redraw() { if (TAB === "replay") R.render(true); else if (TAB === "live
 window.addEventListener("resize", () => { redraw(); if (TAB === "analysis") A.render(); });
 
 // ------------------------------------------------------------------ building drawing (shared by Replay and Live)
+// Energy shown for every algorithm: floors travelled + KAPPA x door openings (D + κ·S), the same yardstick for all
+// (FreeRouteInsertion's default κ).
+const KAPPA = 5;
+const fmtEnergy = (floors, stops) => floors == null ? "–" : String(Math.round(floors + KAPPA * stops));
 // cols: [{label, color, f0, f1, frac, kpis: [[label, value]], selected, error}]
 function drawBuilding(cv, box, sc, cols, opt = {}) {
   const F = sc.num_floors, E = sc.num_elevators, N = Math.max(1, cols.length), cap = sc.capacity;
@@ -223,8 +301,12 @@ function drawBuilding(cv, box, sc, cols, opt = {}) {
   const GGAP = N > 1 ? Math.max(32, Math.min(96, (bw - 2 * PAD - LABEL - N * groupW) / (N - 1) / 2)) : 0;
   const contentW = LABEL + N * groupW + (N - 1) * GGAP;
   const ox = Math.max(PAD, (bw - contentW) / 2);
-  const width = Math.max(bw, ox + contentW + PAD);
-  const height = Math.max(bh, PAD + HEAD + F * H + PAD);
+  // Exactly the box size when the content fits. (bh - x) / F * F + x can come out a hair above bh through
+  // rounding; a canvas even 0.0001 px too big shows scrollbars, which shrink the box, so the next frame is
+  // drawn smaller, the scrollbars go away, and the view keeps shaking.
+  const fitSize = (need, have) => need <= have + 0.5 ? have : Math.ceil(need);
+  const width = fitSize(ox + contentW + PAD, bw);
+  const height = fitSize(PAD + HEAD + F * H + PAD, bh);
   const dpr = window.devicePixelRatio || 1;
   if (cv.width !== Math.round(width * dpr) || cv.height !== Math.round(height * dpr)) {
     cv.width = Math.round(width * dpr); cv.height = Math.round(height * dpr);
@@ -311,10 +393,19 @@ function drawBuilding(cv, box, sc, cols, opt = {}) {
     g.fillStyle = C.ink; g.font = "600 13px system-ui, sans-serif";
     g.fillText(fit(g, col.label, groupW - 14), gx + 14, y + 12);
     let kx = gx;
+    // numbers side by side; smaller type and spacing when they would run into the next column
+    const room = groupW + GGAP - 14;
+    let size = 17, minW = 60, sp = 18;
+    const widthAt = () => col.kpis.reduce((w, [k, v]) => {
+      g.font = `600 ${size}px system-ui, sans-serif`; const wv = g.measureText(v).width;
+      g.font = "11px system-ui, sans-serif"; return w + Math.max(wv, g.measureText(k).width, minW) + sp;
+    }, 0);
+    if (widthAt() > room) { size = 15; minW = 0; sp = 12; }
     for (const [k, v] of col.kpis) {
       g.fillStyle = C.muted; g.font = "11px system-ui, sans-serif"; g.fillText(k, kx, y + 30);
-      g.fillStyle = C.ink; g.font = "600 17px system-ui, sans-serif"; g.fillText(v, kx, y + 49);
-      kx += Math.max(g.measureText(v).width, 60) + 18;
+      const wk = g.measureText(k).width;
+      g.fillStyle = C.ink; g.font = `600 ${size}px system-ui, sans-serif`; g.fillText(v, kx, y + 49);
+      kx += Math.max(g.measureText(v).width, wk, minW) + sp;
     }
     if (col.error) { g.fillStyle = C.wait; g.font = "11px system-ui, sans-serif"; g.fillText(fit(g, "error: " + col.error, groupW), gx, y + HEAD - 8); }
   });
@@ -376,8 +467,19 @@ const R = {
       if (p.board != null && p.board < n) { boarded[p.board]++; waitSum[p.board] += p.board - p.t; }
     }
     for (let i = 1; i < n; i++) { done[i] += done[i - 1]; waitSum[i] += waitSum[i - 1]; boarded[i] += boarded[i - 1]; }
+    // energy so far at each frame: floors moved and door openings, summed over cars
+    const floors = new Array(n).fill(0), stops = new Array(n).fill(0);
+    for (let i = 1; i < n; i++) {
+      floors[i] = floors[i - 1]; stops[i] = stops[i - 1];
+      const a = d.frames[i - 1].cars, b = d.frames[i].cars;
+      for (let c = 0; c < b.length; c++) {
+        floors[i] += Math.abs(b[c].pos - a[c].pos);
+        if (b[c].stops == null && b[c].state === "open" && a[c].state !== "open") stops[i]++;   // older files
+      }
+      if (d.frames[i].cars.every((c) => c.stops != null)) stops[i] = d.frames[i].cars.reduce((s, c) => s + c.stops, 0);
+    }
     const waitingSeries = d.frames.map((f) => f.waiting.reduce((a, w) => a + w[2], 0));
-    return { name, d, frames: d.frames, label: d.algorithm + (d.camera ? "" : " (no camera)"), done, waitSum, boarded, waitingSeries };
+    return { name, d, frames: d.frames, label: d.algorithm + (d.camera ? "" : " (no camera)"), done, waitSum, boarded, waitingSeries, floors, stops };
   },
   remove(i) { this.runs.splice(i, 1); this.sel = Math.min(this.sel, Math.max(0, this.runs.length - 1)); this.changed(); },
   changed() {
@@ -414,7 +516,8 @@ const R = {
         label: r.label, color: r.color, selected: this.runs.length > 1 && i === this.sel && !$("rDrawer").hidden,
         f0: r.frames[Math.min(index, r.frames.length - 1)], f1: r.frames[Math.min(index + 1, r.frames.length - 1)],
         frac: index + 1 < r.frames.length ? frac : 0,
-        kpis: [["avg wait", b ? fmtDur(at(r.waitSum) / b, sc) : "–"], ["delivered", `${at(r.done)}/${P}`]],
+        kpis: [["avg wait", b ? fmtDur(at(r.waitSum) / b, sc) : "–"], ["delivered", `${at(r.done)}/${P}`],
+               ["energy", fmtEnergy(at(r.floors), at(r.stops))]],
       };
     });
     this.L = drawBuilding($("rCanvas"), $("rBox"), sc, cols, { scrollToBottom: this.scrollBottom });
@@ -543,7 +646,7 @@ requestAnimationFrame(loop);
 
 // ------------------------------------------------------------------ Live
 const Live = {
-  info: null, algos: [], picked: [], camera: true, scenario: null, labels: [], frames: [], stats: [], status: {},
+  info: null, algos: [], picked: [], camera: true, mode: "general", test: "exam", scenario: null, labels: [], frames: [], stats: [], status: {},
   es: null, L: null, drag: null, pickFrom: null, n: 1, everRan: false, scrollBottom: false,
 
   async enter() {
@@ -552,7 +655,8 @@ const Live = {
       this.info = await (await fetch("/api/info")).json();
     } catch (e) { this.render(); return; }
     this.algos = this.info.algorithms;
-    this.picked = this.algos.slice(0, 2).map((a) => a.id);
+    this.picked = this.algos.slice(0, 2).map((a) => ({ id: a.id, params: {} }));
+    this.testsUI();
     this.chips();
     this.connect();
   },
@@ -560,6 +664,7 @@ const Live = {
     this.es = new EventSource("/api/live/stream");
     this.es.addEventListener("init", (e) => {
       const d = JSON.parse(e.data); this.scenario = d.scenario; this.labels = d.runs; this.frames = []; this.stats = [];
+      if (d.test) { this.mode = d.test === "general" ? "general" : "postech"; if (d.test !== "general") this.test = d.test; this.testsUI(); }
       this.everRan = false; this.scrollBottom = true;
       this.setupLabel();
     });
@@ -575,19 +680,77 @@ const Live = {
     this.es.addEventListener("status", (e) => { this.status = JSON.parse(e.data); $("lRun").textContent = this.status.running ? "⏸ Pause" : "▶ Start"; });
     this.es.onopen = () => { if (!this.scenario) this.start(); };
   },
+  algo(p) { return this.algos.find((x) => x.id === p.id); },
   chips() {
-    $("lChips").innerHTML = this.picked.map((id, i) => {
-      const a = this.algos.find((x) => x.id === id);
-      return `<span class="chip" style="--c:${PALETTE[i % PALETTE.length]}"><i></i>${esc(a ? a.name : id)}<button data-x="${i}" title="Remove">×</button></span>`;
+    $("lChips").innerHTML = this.picked.map((p, i) => {
+      const a = this.algo(p);
+      return `<span class="chip" style="--c:${PALETTE[i % PALETTE.length]}"><i></i>${esc(a ? a.name : p.id)}<button data-x="${i}" title="Remove">×</button></span>`;
     }).join("");
-    for (const b of $("lChips").querySelectorAll("button")) b.onclick = () => { this.picked.splice(+b.dataset.x, 1); this.chips(); this.start(); };
-    const rest = this.algos.filter((a) => !this.picked.includes(a.id));
+    for (const b of $("lChips").querySelectorAll("button")) b.onclick = () => { this.picked.splice(+b.dataset.x, 1); this.closePanel(); this.chips(); this.start(); };
+    // a "Parameters" button in the bottom bar for every picked algorithm that has live parameters
+    const withParams = this.picked.map((p, i) => [p, i]).filter(([p]) => Object.keys((this.algo(p) || {}).params || {}).length);
+    $("lParams").innerHTML = withParams.map(([p, i]) =>
+      `<button class="pbtn" data-i="${i}" style="--c:${PALETTE[i % PALETTE.length]}" title="Set this run's parameters"><i></i>⚙ Parameters: ${esc(this.algo(p).name)}</button>`).join("");
+    for (const b of $("lParams").querySelectorAll("button")) b.onclick = () => this.panelFor === +b.dataset.i ? this.closePanel() : this.openPanel(+b.dataset.i);
+    // algorithms with live parameters can be added again, to compare settings side by side
+    const rest = this.algos.filter((a) => Object.keys(a.params || {}).length || !this.picked.some((p) => p.id === a.id));
     $("lAdd").innerHTML = `<option value="">+ algorithm</option>` + rest.map((a) => `<option value="${esc(a.id)}">${esc(a.name)}</option>`).join("");
     $("lAdd").hidden = !rest.length || this.picked.length >= 4;
   },
+  panelFor: null,
+  openPanel(i) {
+    const p = this.picked[i], a = this.algo(p), defs = a.params, color = PALETTE[i % PALETTE.length];
+    const val = (k) => +(p.params[k] ?? defs[k].default).toFixed(4);
+    const sym = (k) => `<b class="sym" data-k="${esc(k)}">${esc(defs[k] ? defs[k].symbol : k)}</b>`;
+    const expr = (e) => esc(e).replace(/\^\{(\w+)\}/g, (_, k) => `<sup>${sym(k)}</sup>`).replace(/\{(\w+)\}/g, (_, k) => sym(k));
+    const f = a.formula;
+    const formula = f ? `<div class="formula"><span>J =</span>` + f.terms.map((t, j) =>
+        `${j ? "<span>+</span>" : ""}<span class="term"><span>${expr(t.expr)}</span><small>${esc(t.label)}</small></span>`).join("") + `</div>` +
+      (f.notes && f.notes.length ? `<ul class="pnotes">${f.notes.map((n) => `<li>${esc(n)}</li>`).join("")}</ul>` : "") : "";
+    const rows = Object.entries(defs).map(([k, d]) =>
+      `<span class="psym prow" data-k="${esc(k)}">${esc(d.symbol)}</span>` +
+      `<input type="number" step="${k === "p" || d.default >= 2 ? 0.5 : 0.05}" min="${d.min}"${d.max != null ? ` max="${d.max}"` : ""} data-k="${esc(k)}" value="${val(k)}">` +
+      `<small class="prow" data-k="${esc(k)}">${esc(d.help)} <span class="muted">(default ${+d.default.toFixed(4)}, min ${d.min}${d.max != null ? `, max ${d.max}` : ""})</span></small>`).join("");
+    const P = $("lPanel");
+    P.innerHTML = `<h3 style="--c:${color}"><i></i>${esc(a.name)}: parameters</h3>${formula}<div class="pgrid">${rows}</div>` +
+      `<div class="pactions"><span id="lPMsg" class="muted grow"></span><button id="lPDef">Defaults</button><button id="lPClose">Close</button>` +
+      `<button class="primary" id="lPApply">Apply and restart</button></div>`;
+    P.hidden = false; this.panelFor = i;
+    const hot = (k, on) => { for (const el of P.querySelectorAll(`[data-k="${k}"]`)) if (el.tagName !== "INPUT") el.classList.toggle("hot", on); };
+    for (const inp of P.querySelectorAll("input")) {
+      inp.onfocus = () => hot(inp.dataset.k, true); inp.onblur = () => hot(inp.dataset.k, false);
+      inp.onmouseenter = () => hot(inp.dataset.k, true); inp.onmouseleave = () => { if (document.activeElement !== inp) hot(inp.dataset.k, false); };
+      inp.onkeydown = (e) => { if (e.key === "Enter") $("lPApply").click(); };
+    }
+    $("lPDef").onclick = () => { for (const inp of P.querySelectorAll("input")) inp.value = +defs[inp.dataset.k].default.toFixed(4); };
+    $("lPClose").onclick = () => this.closePanel();
+    $("lPApply").onclick = () => {
+      const next = {};
+      for (const inp of P.querySelectorAll("input")) {
+        const k = inp.dataset.k, d = defs[k], v = parseFloat(inp.value);
+        if (!(v >= d.min) || (d.max != null && v > d.max)) { $("lPMsg").textContent = `${d.symbol} must be ≥ ${d.min}` + (d.max != null ? ` and ≤ ${d.max}` : ""); inp.focus(); return; }
+        if (v !== +d.default.toFixed(4)) next[k] = v;     // unchanged boxes keep the exact default (e.g. 1/3)
+      }
+      p.params = next; this.closePanel(); this.start();
+    };
+  },
+  closePanel() { $("lPanel").hidden = true; this.panelFor = null; },
   setupLabel() {
     const s = this.scenario;
-    $("lSetupLabel").textContent = s ? `${s.num_floors}F · ${s.num_elevators} cars` + (s.capacity != null ? ` · cap ${s.capacity}` : "") + " ▾" : "Building ▾";
+    $("lSetupLabel").textContent = s ? `${s.num_floors}F · ${s.num_elevators} cars` + (s.capacity != null ? ` · cap ${s.capacity}` : "") : "";
+  },
+  testsUI() {           // the Test card: General (any building) or one of the Postech tests (fixed building)
+    for (const b of $("lMode").querySelectorAll("button")) b.classList.toggle("on", b.dataset.v === this.mode);
+    $("lGeneralBox").hidden = this.mode !== "general";
+    $("lPostechBox").hidden = this.mode !== "postech";
+    const P = this.info && this.info.postech;
+    if (!P) return;
+    $("lTests").innerHTML = Object.entries(P.tests).map(([k, t]) =>
+      `<button class="opt${k === this.test ? " on" : ""}" data-k="${esc(k)}"><b>${esc(t.label)}</b><small>${esc(t.about)}</small></button>`).join("");
+    for (const b of $("lTests").querySelectorAll("button")) b.onclick = () => { this.test = b.dataset.k; this.testsUI(); this.start(); };
+    $("lPeopleHint").innerHTML = this.mode === "postech"
+      ? "People already arrive by themselves. You can add more: <b>drag</b> from a floor to another floor."
+      : "<b>Drag</b> from a floor to another floor in the building (or click two floors).";
   },
   async api(path, body) {
     const r = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
@@ -603,7 +766,8 @@ const Live = {
     }
     $("lMsg").textContent = "";
     return this.api("/api/live/start", {
-      algorithms: this.picked, floors: +$("lFloors").value, cars: +$("lCars").value, capacity: +$("lCap").value || null,
+      test: this.mode === "general" ? "general" : this.test,
+      algorithms: this.picked.map((p) => Object.keys(p.params).length ? { id: p.id, params: p.params } : p.id), floors: +$("lFloors").value, cars: +$("lCars").value, capacity: +$("lCap").value || null,
       camera: this.camera, speed: +$("lSpeed").value,
     });
   },
@@ -634,7 +798,7 @@ const Live = {
       const st = this.stats[i] || {};
       const frac = this.frac();
       return { label, color: PALETTE[i % PALETTE.length], f0: this.frames[i], from: this.prev && this.prev[i], frac, kpis: [["waiting now", String(st.waiting ?? 0)],
-               ["avg wait", fmtDur(st.wait_mean, this.scenario)]], error: st.error };
+               ["avg wait", fmtDur(st.wait_mean, this.scenario)], ["energy", fmtEnergy(st.floors, st.stops)]], error: st.error };
     });
     const hl = new Set([this.pickFrom, this.drag && this.drag.from, this.drag && this.drag.to].filter((x) => x));
     const d = this.drag && this.drag.moved ? { x: this.drag.x, y0: this.L.yOf(this.drag.from), y1: this.drag.y } : null;
@@ -642,8 +806,9 @@ const Live = {
     this.scrollBottom = false;
   },
 };
-$("lAdd").onchange = (e) => { if (e.target.value) { Live.picked.push(e.target.value); Live.chips(); Live.start(); } };
-$("lApply").onclick = () => { $("lSetup").open = false; Live.start(); };
+$("lAdd").onchange = (e) => { if (e.target.value) { Live.picked.push({ id: e.target.value, params: {} }); Live.chips(); Live.start(); } };
+$("lApply").onclick = () => Live.start();
+for (const b of $("lMode").querySelectorAll("button")) b.onclick = () => { Live.mode = b.dataset.v; Live.testsUI(); Live.start(); };
 $("lReset").onclick = () => Live.start();
 $("lRun").onclick = () => { Live.everRan = true; Live.api("/api/live/control", { action: Live.status.running ? "pause" : "resume" }); };
 $("lSave").onclick = () => Live.api("/api/live/save").then((d) => { $("lMsg").textContent = "saved: " + d.files.join(", "); });
@@ -690,6 +855,7 @@ addEventListener("mouseup", () => {
   Live.render();
 });
 addEventListener("keydown", (e) => {
+  if (TAB === "live" && e.key === "Escape" && Live.panelFor != null) Live.closePanel();
   if (TAB === "live" && Live.drag && /^[1-9]$/.test(e.key)) {
     Live.n = +e.key; for (const x of $("lN").querySelectorAll("button")) x.classList.toggle("on", +x.textContent === Live.n);
   }

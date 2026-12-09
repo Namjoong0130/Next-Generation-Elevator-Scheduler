@@ -8,7 +8,13 @@ standard library is used. The server listens on 127.0.0.1 only.
 
 API (JSON):
     GET  /api/info            algorithms (module:Class) that can be used
-    POST /api/live/start      {"algorithms": [...], "floors", "cars", "capacity", "camera", "speed"}
+    POST /api/live/start      {"algorithms": [...], "test", "floors", "cars", "capacity", "camera", "speed", "seed"}
+                              test: "general" (people only from drags and "Random rush"; floors, cars and capacity
+                              as given) or a Postech situation "exam" | "non_exam" | "event": 6 floors, 2 cars and
+                              capacity 12, and
+                              people arrive by themselves (the same people for every algorithm; same seed, same people)
+                              each algorithm is "module:Class" or {"id": "module:Class", "params": {name: number}};
+                              params must be among the class's ``live_params``
     POST /api/live/control    {"action": "pause" | "resume" | "step", "speed": times real time (1 = real time)}
 
 The building uses the time model in config/elevator.json (read again at every start).
@@ -23,7 +29,10 @@ import argparse
 import importlib
 import inspect
 import json
+import math
 import queue
+import random
+import re
 import sys
 import threading
 import time
@@ -34,6 +43,7 @@ from pathlib import Path
 
 from .algorithm import Algorithm
 from .config import default_time_model
+from .generate import POSTECH, POSTECH_CAPACITY, POSTECH_CARS, POSTECH_FLOORS, sample_trip
 from .result import _json_safe
 from .scenario import Scenario
 from .simulator import Simulator
@@ -57,8 +67,49 @@ def find_algorithms() -> list:
             continue
         for _, cls in inspect.getmembers(module, inspect.isclass):
             if issubclass(cls, Algorithm) and cls is not Algorithm and cls.__module__ == module_name:
-                found.append({"id": f"{module_name}:{cls.__name__}", "name": cls.display_name()})
+                found.append({"id": f"{module_name}:{cls.__name__}", "name": cls.display_name(),
+                              "params": live_params(cls), "formula": getattr(cls, "live_formula", None)})
     return found
+
+
+def live_params(cls) -> dict:
+    """The class's ``live_params`` as {name: {"default", "min", "max", "symbol", "help"}}.
+
+    ``live_params`` maps each name to its default, or to a dict with "default" and optionally "min" (default 0),
+    "max", "symbol" and "help".
+    """
+    out = {}
+    for k, spec in getattr(cls, "live_params", {}).items():
+        spec = dict(spec) if isinstance(spec, dict) else {"default": spec}
+        out[k] = {"default": float(spec["default"]), "min": float(spec.get("min", 0)),
+                  "max": None if spec.get("max") is None else float(spec["max"]),
+                  "symbol": spec.get("symbol", k), "help": spec.get("help", "")}
+    return out
+
+
+def make_algorithm(entry):
+    """An algorithm instance from "module:Class" or {"id", "params"}; params must be in the class's live_params."""
+    spec, given = (entry, {}) if isinstance(entry, str) else (entry["id"], dict(entry.get("params") or {}))
+    cls = load_class(spec)
+    allowed = live_params(cls)
+    unknown = sorted(set(given) - set(allowed))
+    if unknown:
+        raise ValueError(f"{cls.display_name()} has no live parameter {', '.join(unknown)}")
+    params = {}
+    for k, v in given.items():
+        v, lo, hi = float(v), allowed[k]["min"], allowed[k]["max"]
+        if not math.isfinite(v) or v < lo or (hi is not None and v > hi):
+            raise ValueError(f"{k} must be a number >= {lo:g}" + (f" and <= {hi:g}" if hi is not None else ""))
+        params[k] = v
+    alg = cls(**params)
+    # Values that differ from the defaults go into the column title and the saved file name,
+    # so runs with other settings can be told apart.
+    changed = [k for k in allowed if k in params and abs(params[k] - allowed[k]["default"]) > 1e-12]
+    if changed:
+        alg.name = cls.display_name() + " (" + " ".join(
+            f"{allowed[k]['symbol']}={round(params[k], 3):g}" for k in changed) + ")"
+        alg.live_file_label = cls.display_name() + "_" + "_".join(f"{k}={round(params[k], 3):g}" for k in changed)
+    return alg
 
 
 def load_class(spec: str):
@@ -79,6 +130,7 @@ class Live:
         self.tick_seconds = 1.0
         self.subscribers: list = []
         self.init_msg = None
+        self.traffic = None         # POSTECH test: (pattern, rate per tick, max group, rng, next arrival tick)
         threading.Thread(target=self._loop, daemon=True).start()
 
     # -- control (called from request threads)
@@ -87,23 +139,34 @@ class Live:
         if not 1 <= len(specs) <= 4:
             raise ValueError("pick 1 to 4 algorithms")
         camera = bool(cfg.get("camera", True))
-        floors, cars = int(cfg.get("floors", 10)), int(cfg.get("cars", 2))
-        capacity = cfg.get("capacity")
+        test = cfg.get("test") or "general"
+        if test != "general" and test not in POSTECH:
+            raise ValueError(f"unknown test {test!r}")
+        if test == "general":
+            floors, cars, capacity = int(cfg.get("floors", 10)), int(cfg.get("cars", 2)), cfg.get("capacity")
+        else:       # fixed for the Postech tests
+            floors, cars, capacity = POSTECH_FLOORS, POSTECH_CARS, POSTECH_CAPACITY
         scenario = Scenario(name="live", num_floors=floors, num_elevators=cars, requests=[],
                             capacity=None if capacity in (None, "", 0) else int(capacity), max_time=10 ** 9,
                             time_model=default_time_model())
         sims, labels = [], []
         for spec in specs:
-            sim = Simulator(scenario, load_class(spec)(), record=True, camera=camera)
+            sim = Simulator(scenario, make_algorithm(spec), record=True, camera=camera)
             sim.open_ended = True
             sims.append(sim)
             labels.append(sim.result().algorithm + ("" if camera else " (no camera)"))
+        traffic = None
+        if test != "general":
+            rng = random.Random(int(cfg.get("seed", 1)))
+            rate = POSTECH[test]["rate_per_s"] * scenario.time_model.tick_seconds
+            traffic = [test, rate, POSTECH[test]["max_group"], rng, rng.expovariate(rate)]
         with self.lock:
             self.sims, self.labels = sims, labels
+            self.traffic = traffic
             self.tick_seconds = scenario.time_model.tick_seconds
             self.running = False
             self.speed = max(0.1, min(100.0, float(cfg.get("speed", self.speed))))
-            self.init_msg = {"scenario": scenario.to_dict(), "runs": labels, "camera": camera}
+            self.init_msg = {"scenario": scenario.to_dict(), "runs": labels, "camera": camera, "test": test}
             self._publish("init", self.init_msg)
             self._publish_tick()
         return self.init_msg
@@ -138,11 +201,17 @@ class Live:
         with self.lock:
             out = []
             stamp = time.strftime("%Y%m%d-%H%M%S")
+            used = set()
             for sim in self.sims:
                 result = sim.result()
                 suffix = "" if result.camera else "__nocam"
-                out.append(str(result.save(ROOT / "runs" / f"live-{stamp}__{result.algorithm}{suffix}.json")
-                               .relative_to(ROOT)).replace("\\", "/"))
+                label = getattr(sim.algorithm, "live_file_label", None) or result.algorithm
+                stem = f"live-{stamp}__{re.sub(r'[^0-9A-Za-z._=-]+', '_', label).strip('_')}"
+                name, k = f"{stem}{suffix}", 2
+                while name in used:         # the same algorithm twice (e.g. other weights): do not overwrite
+                    name, k = f"{stem}-{k}{suffix}", k + 1
+                used.add(name)
+                out.append(str(result.save(ROOT / "runs" / f"{name}.json").relative_to(ROOT)).replace("\\", "/"))
             return {"files": out}
 
     def status(self) -> dict:
@@ -168,6 +237,17 @@ class Live:
             time.sleep(max(0.0, next_at - now))
 
     def _step(self):
+        if self.traffic and self.sims:          # POSTECH test: people who arrive now, the same for every run
+            pattern, rate, max_group, rng, next_t = self.traffic
+            num_floors = self.sims[0].scenario.num_floors
+            while next_t <= self.sims[0].time:
+                s, d = sample_trip(rng, pattern, num_floors)
+                n = rng.randint(1, max_group)
+                for sim in self.sims:
+                    if not sim.done:
+                        sim.add_people(s, d, n)
+                next_t += rng.expovariate(rate)
+            self.traffic[4] = next_t
         for sim in self.sims:
             if not sim.done:
                 sim.step()
@@ -184,6 +264,8 @@ class Live:
                 "delivered": sum(p.alight is not None for p in sim.passengers),
                 "people": sum(p.t < sim.time for p in sim.passengers),
                 "wait_mean": sum(p.board - p.t for p in boarded) / len(boarded) if boarded else None,
+                "floors": sum(st["floors_travelled"] for st in sim.stats),     # for the energy number
+                "stops": sum(st["stops"] for st in sim.stats),
                 "error": sim.error.strip().splitlines()[-1] if sim.error else None,
             })
         self._publish("tick", {"t": self.sims[0].time if self.sims else 0, "frames": frames, "stats": stats,
@@ -227,7 +309,9 @@ class Handler(SimpleHTTPRequestHandler):
             self.send_header("Location", "/Visualization/viewer.html")
             self.end_headers()
         elif self.path == "/api/info":
-            self._json({"algorithms": find_algorithms(), "live": True})
+            self._json({"algorithms": find_algorithms(), "live": True,
+                        "postech": {"floors": POSTECH_FLOORS, "cars": POSTECH_CARS, "capacity": POSTECH_CAPACITY,
+                                    "tests": {k: {"label": v["label"], "about": v["about"]} for k, v in POSTECH.items()}}})
         elif self.path == "/api/live/stream":
             self._stream()
         else:
