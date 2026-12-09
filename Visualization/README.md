@@ -15,6 +15,7 @@ Make result files and a benchmark file with:
 python -m elevsim.run Scenarios/example.json Algorithms.fifo:Fifo Algorithms.look_early_reversal:LookEarlyReversal --out runs/
 python -m elevsim.run Scenarios/example.json Algorithms.look_early_reversal:LookEarlyReversal --no-camera --out runs/
 python -m elevsim.bench Algorithms.fifo:Fifo Algorithms.look_early_reversal:LookEarlyReversal --floors 20 --seeds 2 -o runs/bench.json
+python -m elevsim.bench Algorithms.scan:Scan Algorithms.free_route_insertion:FreeRouteInsertion --floors 6 --patterns exam non_exam event --cars 2 --capacity 12 -o runs/bench.json
 ```
 
 In each column: cars show riders (for example `3/8`) and direction; green means doors open and a red outline means
@@ -24,11 +25,18 @@ full. Red dots with a number are people waiting on that floor. The blue line and
 Times are shown in seconds when the scenario has `tick_seconds` (every scenario made from `config/elevator.json`).
 Live uses the values in `config/elevator.json`; its speed is a multiple of real time (1× = real time).
 
-Live's controls are in the left sidebar: **1 · Test** (General with floors, cars and capacity, or Postech; camera), **2 · Algorithms**
-(add or remove; "⚙ Parameters" opens a window with the score formula for algorithms that declare `live_params`, such
-as FreeRouteInsertion's α, β, γ, p, κ), **3 · Run** (start/pause, restart, save, speed) and **4 · Add people**.
-Each column shows the average wait and **energy** = floors travelled + 5 × door openings (D + κ·S, κ = 5 for every
-algorithm), in Live and in Replay. In General mode nobody arrives by itself: "Random rush" adds 6 random groups.
+Live's controls are in the left sidebar:
+
+1. **Test:** **General** (choose floors, cars and capacity; nobody arrives by itself, so add people by dragging or
+   with "Random rush", which adds 6 random groups) or **Postech** (floors 1–6, 2 cars, capacity 12; people arrive by
+   themselves in the exam, non-exam or Postech Visitation pattern). Camera on or off.
+2. **Algorithms:** up to four, the same one more than once if you like. "⚙ Parameters" opens a window with the score
+   formula for algorithms that declare `live_params`, such as FreeRouteInsertion's α, β, γ, p, κ.
+3. **Run:** start/pause, restart, save, speed.
+4. **Add people:** drag from one floor to another (or click two floors), people per drag, "Random rush".
+
+Each column shows the people waiting now, the average wait and **energy** = floors travelled + 5 × door openings
+(D + κ·S, κ = 5 for every algorithm). Replay shows the average wait, delivered people and the same energy number.
 
 The POSTECH patterns (rates, group sizes, trip shares) are in `elevsim/generate.py` (`POSTECH`); they are assumptions
 to be checked against real counts.

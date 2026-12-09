@@ -5,3 +5,4 @@ runs/
 resource/
 *.egg-info/
 .venv/
+.DS_Store

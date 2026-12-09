@@ -25,12 +25,17 @@ much scheduling improves when the algorithm can use these counts.
 
 ## Scenarios
 
-| Scenario | Key characteristics | Primary objective | Initial idea |
+The **Postech** tests model the library: floors 1–6, 2 elevators, 12 people per car. Their traffic patterns are
+defined in one place, `POSTECH` in [elevsim/generate.py](elevsim/generate.py), and used by the viewer's Live tab and
+the common tests (`postech_scenario()`). `elevsim.bench --patterns exam non_exam event` uses the same trip patterns
+with its own `--rates`.
+
+| Scenario | Traffic (assumed, to be checked against real counts) | Primary objective | Initial idea |
 | --- | --- | --- | --- |
-| Exam period | High student usage and potentially irregular call patterns | Time efficiency and shorter waiting times | Scheduling that responds to congested requests |
-| Non-exam period | Relatively routine demand | Energy savings | Scheduling that reduces unnecessary travel |
-| Event days, such as high school student visits | Movement patterns may vary depending on the event | Predictable and efficient operation | Consider using the LOOK algorithm to serve requests in one direction |
-| Other situations | Requires further investigation | Depends on the situation | Define later |
+| Exam period (`exam`) | Very busy between floors 2 and 5 (85% of trips); one request every 8 s, 1–2 people | Time efficiency and shorter waiting times | Scheduling that responds to congested requests |
+| Non-exam period (`non_exam`) | Light traffic between all floors; one request every 45 s | Energy savings | Scheduling that reduces unnecessary travel |
+| Postech Visitation (이공계대탐험, `event`) | Calls only from floors 2 and 5 (70% to the other one, 30% to the lobby); one request every 6 s, 1–4 people | Predictable and efficient operation | Consider using the LOOK algorithm to serve requests in one direction |
+| General | Any building; random patterns (`uniform`, `up_peak`, `down_peak`, `lunch`) or people added by hand | Algorithm checks at other sizes | — |
 
 ## Algorithm design and comparison plan
 
@@ -67,6 +72,10 @@ change. `--simple` gives the simple model instead (one floor per `T_floor` ticks
 [Scenarios/example.json](Scenarios/example.json) uses. See [docs/physics.md](docs/physics.md) for the parameters,
 the values and their sources. Run tables show wait and journey times in seconds.
 
+**Evaluation.** Every run reports waiting, ride and journey times, floors travelled and stops
+(`result.metrics()`, `elevsim.grader`). The viewer shows each algorithm's average wait and an energy number,
+floors travelled + 5 × door openings (D + κ·S with κ = 5 for every algorithm).
+
 See [Algorithms/README.md](Algorithms/README.md) for the rules every algorithm file follows.
 
 ```python
@@ -86,11 +95,14 @@ python -m elevsim.run Scenarios/example.json Algorithms.free_route_insertion:Fre
 python -m elevsim.run Scenarios/example.json Algorithms.free_route_insertion:FreeRouteInsertion --no-camera --out runs/
 python -m elevsim.grader "runs/*.json" --csv runs/table.csv
 python -m elevsim.generate --floors 100 --elevators 2 --duration 3600 --rate 0.02 --pattern uniform --seed 1 --capacity 15 -o Scenarios/u1.json
+python -m elevsim.bench Algorithms.scan:Scan Algorithms.free_route_insertion:FreeRouteInsertion --floors 6 --patterns exam non_exam event --cars 2 --capacity 12 -o runs/bench.json
 ```
 
 Viewer: open [Visualization/viewer.html](Visualization/viewer.html) in a browser and drag saved result files onto it
-to replay and compare them. For the Live tab (add people by dragging and watch the algorithms react), run
-`python -m elevsim.serve` and open the address it prints. See [Visualization/README.md](Visualization/README.md).
+to replay and compare them. For the Live tab, run `python -m elevsim.serve` and open the address it prints: choose
+**General** (any building; add people by dragging or with "Random rush") or **Postech** (the library building; people
+arrive by themselves in the exam, non-exam or Postech Visitation pattern), pick up to four algorithms, and set
+FreeRouteInsertion's α, β, γ, p, κ in its parameter window. See [Visualization/README.md](Visualization/README.md).
 
 ## Input format
 
@@ -105,22 +117,24 @@ The algorithm never sees the requests themselves. Hall cameras show how many peo
 direction (the sum of `nᵢ` over the requests still waiting there). A destination `dᵢ` becomes known only when the
 passenger has boarded and pressed a car button.
 
-## Initial system conditions
+## System conditions
 
-- Two elevators
-- Each floor has separate up and down call buttons
-- 100 floors in the initial simulation
-- The elevators are adjacent; the distance between them is not considered
-- Requests that exceed the maximum capacity are excluded from the input
+- **Postech tests:** floors 1–6, two elevators, 12 people per car. Other sizes (for example 100 floors) are used only
+  to check that the algorithms scale.
+- Each floor has one up and one down hall button, shared by all elevators; the algorithm decides which car answers.
+- The elevators are adjacent; the distance between them is not considered.
+- Each car has a capacity. If more people wait than fit, the rest stay and press the button again after the car
+  leaves (counted as "left behind").
+- Elevator motion (floor height, speed, acceleration, door times) comes from [config/elevator.json](config/elevator.json).
 
-These are initial assumptions and may change as needed.
+These are assumptions and may change as needed.
 
 ## Items to decide
 
-- The number of floors and elevator configuration to use when comparing against actual library conditions
-- Scenario-specific optimization objectives and performance scoring functions
-- Evaluation metrics for measuring waiting time, travel time, and energy savings
-- Demand patterns for each event and the prediction method for predictive parking
+- The library's real values: capacity (12 assumed), storey height, speed and door times
+- The Postech traffic patterns (rates, group sizes, trip shares in `POSTECH`), checked against real counts
+- Scenario-specific optimization objectives and performance scoring functions, and the weights α, β, γ for each
+- The energy measure for the final comparison (the viewer uses D + 5·S)
 - The RL algorithm and its training and evaluation conditions
 
 ## Repository layout
@@ -128,7 +142,7 @@ These are initial assumptions and may change as needed.
 ```
 Elevator-Scheduler/
 ├── README.md          this file
-├── config/          elevator.json: floor heights, speed, acceleration, door times (see docs/physics.md)
+├── config/            elevator.json: floor heights, speed, acceleration, door times (see docs/physics.md)
 ├── elevsim/           shared simulator, grader, scenario generator, benchmark and live server (see docs/spec.md)
 ├── Algorithms/        one file per scheduling algorithm (see Algorithms/README.md)
 ├── Scenarios/         scenario JSON files

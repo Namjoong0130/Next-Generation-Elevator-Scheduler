@@ -9,7 +9,7 @@ their results can be compared fairly.
 | Algorithm | Owner | File | Role in the comparison |
 | --- | --- | --- | --- |
 | SCAN | Jooyeong | [scan.py](scan.py) | Existing approach (assumed current library operation): sweeps end to end, serving calls on the way |
-| LOOK | Aditi | TBD | Like SCAN but reverses at the last request instead of the end floor; candidate for event days |
+| LOOK | Aditi | TBD | Like SCAN but reverses at the last request instead of the end floor; candidate for Postech Visitation |
 | FIFO | Chansol | [fifo.py](fifo.py) ([notes](../docs/fifo.md)) | Simple baseline: serves calls in arrival order |
 | Our Algorithm: free-route cost-based insertion | Namjoong | [free_route_insertion.py](free_route_insertion.py) | Proposed approach |
 | Our Algorithm 2: LOOK with cost-based early reversal | Junho | [look_early_reversal.py](look_early_reversal.py) | Proposed approach |
@@ -78,6 +78,10 @@ Spec section 7 has the details. In short:
 - **Header docstring.** Start each file with a short docstring: algorithm name, owner, and a one-paragraph
   description.
 - **Debug output.** `ctx.debug({...})` attaches any JSON data to the tick. The replay viewer shows it.
+- **Live parameters (optional).** A class attribute `live_params` lists the constructor parameters the viewer's Live
+  tab may set: `{name: default}` or `{name: {"default", "min", "max", "symbol", "help"}}`. An optional
+  `live_formula` (`{"terms": [{"expr", "label"}], "notes": [...]}`, with `{name}` marking a parameter) is drawn in
+  the parameter window. See `FreeRouteInsertion` for an example. Nothing else in the algorithm changes.
 
 ## free_route_insertion.py (Our Algorithm, Namjoong)
 
@@ -126,9 +130,12 @@ Starting values per scenario (to be tuned):
 | --- | --- | --- |
 | Exam period | 2 | 1 |
 | Non-exam period | 1 | 5 |
-| Event days | 2 | 3 |
+| Postech Visitation | 2 | 3 |
 
 Debug output: `cost` (total J), `pending` (calls that fit in no car yet), `evaluations`, `parking`.
+
+In the viewer's Live tab, "⚙ Parameters" sets α, β, γ, p and κ (with the score formula shown); the column title shows
+the values that differ from the defaults.
 
 ## look_early_reversal.py (Our Algorithm 2, Junho)
 

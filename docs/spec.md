@@ -646,17 +646,17 @@ If the scenario's `time_model` has `tick_seconds`, times are shown in seconds.
 ## 11. Planned extensions (algorithms do not change)
 
 Acceleration, maximum speed, braking distance and real floor heights are done: the realistic time model (4.1,
-[physics.md](physics.md)).
+[physics.md](physics.md)). So are the scenario generators for the exam period, non-exam period and Postech
+Visitation (`POSTECH` and `postech_scenario` in `generate.py`).
 
 | Extension | Where it changes |
 |---|---|
 | Boarding time per passenger | Simulator only |
 | Jerk-limited (S-curve) motion | `physics.py` (simulator and helpers) |
-| Scenario generators for exam, non-exam and event days | `generate.py` |
 
 ## 12. Open questions
 
-1. Capacity value of the library elevator.
+1. Capacity value of the library elevator (12 assumed in the Postech tests).
 2. The library's real storey heights, rated speed, acceleration and door times, to put in `config/elevator.json`
    (current values and their sources in [physics.md](physics.md)). The long-wait threshold (60 ticks, which is 30 s at 0.5 s per tick).
 3. Start floors of the elevators (default: all at floor 1).
