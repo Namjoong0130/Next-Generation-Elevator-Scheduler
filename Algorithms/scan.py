@@ -127,16 +127,21 @@ class Scan(Algorithm):
 
         return times[index].arrive - ctx.time
 
+    # Order hall calls before assigning them. Subclasses can override this
+    # policy without changing SCAN's route or elevator-selection rules.
+    def order_calls(self, ctx):
+        return sorted(
+            ctx.hall_calls,
+            key=lambda h: (h.since, h.floor, h.dir)
+        )
+
     # Assign shared hall calls according to the current sweep.
     def dispatch(self, ctx):
         assigned = {
             e.id: set() for e in ctx.elevators
         }
 
-        calls = sorted(
-            ctx.hall_calls,
-            key=lambda h: (h.since, h.floor, h.dir)
-        )
+        calls = self.order_calls(ctx)
 
         for h in calls:
             call = (h.floor, h.dir)
