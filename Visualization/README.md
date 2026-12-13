@@ -32,6 +32,9 @@ Live's controls are in the left sidebar:
    themselves in the exam, non-exam or Postech Visitation pattern). Camera on or off.
 2. **Algorithms:** up to four, the same one more than once if you like. "⚙ Parameters" opens a window with the score
    formula for algorithms that declare `live_params`, such as FreeRouteInsertion's α, β, γ, p, κ.
+   "Run RL" in that window replays the saved training that tuned these parameters for each Postech situation
+   (`RL/results.json`, written by `RL/tune_weights.py`): the cost, the values being tried and the result. "Use these
+   parameters" restarts that situation with them.
 3. **Run:** start/pause, restart, save, speed.
 4. **Add people:** drag from one floor to another (or click two floors), people per drag, "Random rush".
 
