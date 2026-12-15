@@ -141,21 +141,23 @@ the values that differ from the defaults.
 
 - **LOOK:** each car keeps its direction while it has stops ahead, picks up only calls going its way (from the
   button's direction), and reverses at the last stop.
-- **Dispatch:** a new hall call goes to the car whose forecast cost rises least. The forecast cost is waiting
-  person-ticks plus `ride_weight` × riding person-ticks. The times come from `elev.route_times`.
+- **Dispatch:** a new hall call goes to the car whose score J rises least. J is FreeRouteInsertion's score (the
+  shared function `score` in free_route_insertion.py) of the car's stops in LOOK order, with the same parameters α, β,
+  γ, p and κ. The times come from `elev.route_times`.
 - **Early reversal:** a car heading away from the call may turn back to fetch it directly, picking up only that call
-  on the way. This is chosen when it picks the call up sooner and is still cheapest after adding `reversal_penalty`.
+  on the way. This is chosen when it picks the call up sooner and is still cheapest after adding α × `reversal_penalty`.
 - **State:** the calls assigned to each car and any reversal in progress are kept between ticks.
-- **People:** a pickup's cost counts the people waiting there (`ctx.waiting`), or one person without cameras. New
-  riders' destinations are unknown until they press a button, so the forecast counts them as riding until its end,
-  and a pickup reserves one place in the capacity check.
+- **People:** a pickup's cost counts the people waiting there (`ctx.waiting`), or one person without cameras. A pickup
+  reserves one place in the capacity check.
 
 | Parameter | Default | Meaning |
 | --- | --- | --- |
-| `ride_weight` | 1.0 | Weight of riding time against waiting time in the forecast cost |
-| `reversal_penalty` | 60.0 | Extra cost (person-ticks) of an early reversal |
+| `alpha`, `beta`, `gamma`, `p`, `kappa` | as FreeRouteInsertion | The score J |
+| `reversal_penalty` | 300.0 | Extra cost of an early reversal, times α (R in the viewer) |
 
-Debug output: `cost` (total forecast cost), `pending`, and `reversal_targets` (`{"<elevator id>": [floor, dir]}` for
+In the viewer's Live tab, "⚙ Parameters" sets these, and "Run RL" replays their tuning (see [RL/](../RL/)).
+
+Debug output: `cost` (total J), `pending`, and `reversal_targets` (`{"<elevator id>": [floor, dir]}` for
 cars currently reversing early).
 
 Tests for both are in [Testing/test_algorithms.py](../Testing/test_algorithms.py).

@@ -132,38 +132,7 @@ class FreeRouteInsertion(Algorithm):
                     return INF, 0
                 load += 1                       # one place per pickup (see the module docstring)
 
-        times = e.route_times(plan)
-        now = ctx.time
-        wait = ride = 0.0
-        dropped = set()
-        for s, t in zip(plan, times):
-            eta = t.arrive - now
-            if is_pickup(s):
-                w = now - self.since.get((s.floor, s.dir), now)
-                wait += self.people(s) * max(w + eta, 0) ** prm.p
-            if s.open and s.floor in share and s.floor not in dropped:
-                dropped.add(s.floor)
-                ride += share[s.floor] * eta
-        dist, stops = self.distance(e, plan)
-        return prm.alpha * wait + prm.beta * ride + prm.gamma * (dist + prm.kappa * stops), stops
-
-    def people(self, s: Stop) -> int:
-        """People waiting at pickup ``s`` (hall camera), 1 without cameras."""
-        return self.ctx.waiting(s.floor, s.dir) or 1
-
-    def distance(self, e, plan: List[Stop]) -> Tuple[float, int]:
-        """Floors travelled and door openings along ``plan``."""
-        pos, dist, stops = e.position, 0.0, 0
-        for i, s in enumerate(plan):
-            if i == 0 and e.motion and not e.can_stop_at(s.floor):
-                turn = e.next_stoppable_floor()
-                dist += abs(turn - pos)
-                pos = turn
-            dist += abs(s.floor - pos)
-            if s.open and (i == 0 or plan[i - 1].floor != s.floor):
-                stops += 1
-            pos = s.floor
-        return dist, stops
+        return score(ctx, e, plan, prm, self.since, share)
 
     # ------------------------------------------------------------------ insertion
     def budget_left(self) -> bool:
@@ -348,6 +317,43 @@ class FreeRouteInsertion(Algorithm):
             if not changed:
                 break
         return pos
+
+
+def score(ctx, e, plan: List[Stop], prm, since: Dict[Call, int], share: Dict[int, int]) -> Tuple[float, int]:
+    """(J, door openings) of ``plan`` for car ``e``, without the feasibility checks. Also used by LookEarlyReversal.
+
+    ``prm`` has alpha, beta, gamma, p and kappa; ``since`` is the press time of every lit hall call and ``share`` the
+    riders getting off at each lit car button (``split_load``).
+    """
+    times = e.route_times(plan)
+    now = ctx.time
+    wait = ride = 0.0
+    dropped = set()
+    for s, t in zip(plan, times):
+        eta = t.arrive - now
+        if is_pickup(s):
+            w = now - since.get((s.floor, s.dir), now)
+            wait += (ctx.waiting(s.floor, s.dir) or 1) * max(w + eta, 0) ** prm.p    # camera; 1 without cameras
+        if s.open and s.floor in share and s.floor not in dropped:
+            dropped.add(s.floor)
+            ride += share[s.floor] * eta
+    dist, stops = distance(e, plan)
+    return prm.alpha * wait + prm.beta * ride + prm.gamma * (dist + prm.kappa * stops), stops
+
+
+def distance(e, plan: List[Stop]) -> Tuple[float, int]:
+    """Floors travelled and door openings along ``plan``."""
+    pos, dist, stops = e.position, 0.0, 0
+    for i, s in enumerate(plan):
+        if i == 0 and e.motion and not e.can_stop_at(s.floor):
+            turn = e.next_stoppable_floor()
+            dist += abs(turn - pos)
+            pos = turn
+        dist += abs(s.floor - pos)
+        if s.open and (i == 0 or plan[i - 1].floor != s.floor):
+            stops += 1
+        pos = s.floor
+    return dist, stops
 
 
 def split_load(e) -> Dict[int, int]:

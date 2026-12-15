@@ -664,7 +664,6 @@ requestAnimationFrame(loop);
 })();
 
 // ------------------------------------------------------------------ Live
-const RL_ALGORITHM = "Algorithms.free_route_insertion:FreeRouteInsertion";      // the algorithm RL/ tunes
 const RL_COLORS = ["var(--rl1)", "var(--rl2)", "var(--rl3)"], RL_SECONDS = 8;    // one color per training run; replay length
 const Live = {
   info: null, algos: [], picked: [], camera: true, mode: "general", test: "exam", scenario: null, labels: [], frames: [], stats: [], status: {},
@@ -735,7 +734,7 @@ const Live = {
     const P = $("lPanel");
     P.innerHTML = `<h3 style="--c:${color}"><i></i>${esc(a.name)}: parameters</h3>${formula}<div class="pgrid">${rows}</div>` +
       `<div class="pactions"><span id="lPMsg" class="muted grow"></span>` +
-      (p.id === RL_ALGORITHM ? `<button id="lPRl" title="Watch the saved training that found the best parameters">Run RL</button>` : "") + `<button id="lPDef">Defaults</button><button id="lPClose">Close</button>` +
+      `<button id="lPRl" title="Watch the saved training that found the best parameters">Run RL</button>` + `<button id="lPDef">Defaults</button><button id="lPClose">Close</button>` +
       `<button class="primary" id="lPApply">Apply and restart</button></div>`;
     this.rlStop(); P.classList.remove("rl"); P.hidden = false; this.panelFor = i;
     if ($("lPRl")) $("lPRl").onclick = () => this.openRl(i);
@@ -759,15 +758,16 @@ const Live = {
   },
   closePanel() { this.rlStop(); $("lPanel").hidden = true; this.panelFor = null; },
 
-  // "Run RL": replays the training saved by RL/tune_weights.py (RL/results.json); nothing is trained here
+  // "Run RL": replays the training saved by RL/tune_weights.py (RL/results/<class>.json); nothing is trained here
   rlFrame: 0,
   rlStop() { cancelAnimationFrame(this.rlFrame); this.rlFrame = 0; },
   async openRl(i, key) {
     let all = null;
-    try { const r = await fetch("/RL/results.json"); if (r.ok) all = await r.json(); } catch (e) { }
+    const file = `/RL/results/${this.picked[i].id.split(":").pop()}.json`;
+    try { const r = await fetch(file); if (r.ok) all = await r.json(); } catch (e) { }
     if (this.panelFor !== i) return;          // closed while loading
     const tests = this.info.postech.tests, keys = Object.keys(tests).filter((k) => all && all[k] && all[k].test && all[k].space && all[k].default);
-    if (!keys.length) { $("lPMsg").textContent = "No saved training yet: run python RL/tune_weights.py first"; return; }
+    if (!keys.length) { $("lPMsg").textContent = `No saved training for this algorithm (${file.slice(1)}): run RL/tune_weights.py`; return; }
     key = keys.includes(key) ? key : keys.includes(this.test) ? this.test : keys[0];
     const r = all[key], p = this.picked[i], a = this.algo(p), P = $("lPanel"), names = Object.keys(r.space);
     const runs = r.restarts.map((x, j) => ({ j, color: RL_COLORS[j % RL_COLORS.length], h: x.history, end: x.params }));
@@ -775,7 +775,7 @@ const Live = {
     const symbol = (k) => a.params[k] ? a.params[k].symbol : k, num = (v) => String(+(+v).toPrecision(3));
 
     // learning curve: cost per iteration, with the default parameters at 1
-    const W = 420, H = 214, L = 36, R = 10, T = 8, B = 32, costs = runs.flatMap((x) => x.h.map((h) => h.mean_cost)).concat(1);
+    const ref = r.default_cost ?? 1, W = 420, H = 214, L = 36, R = 10, T = 8, B = 32, costs = runs.flatMap((x) => x.h.map((h) => h.mean_cost)).concat(ref);
     const pad = (Math.max(...costs) - Math.min(...costs)) * 0.08 + 0.005, lo = Math.min(...costs) - pad, hi = Math.max(...costs) + pad;
     const X = (s) => L + s / Math.max(1, steps) * (W - L - R), Y = (c) => T + (hi - c) / (hi - lo) * (H - T - B);
     const gap = [0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5].find((g) => (hi - lo) / g <= 5) || 10, grid = [];
@@ -784,7 +784,7 @@ const Live = {
       grid.map((c) => `<line x1="${L}" x2="${W - R}" y1="${Y(c)}" y2="${Y(c)}" stroke="var(--line)"/><text x="${L - 6}" y="${Y(c) + 4}" text-anchor="end">${c.toFixed(gap < 0.1 ? 2 : 1)}</text>`).join("") +
       Array.from({ length: steps + 1 }, (_, s) => (first + s) % 5 ? "" : `<text x="${X(s)}" y="${H - B + 15}" text-anchor="middle">${first + s}</text>`).join("") +
       `<text x="${(L + W - R) / 2}" y="${H - 2}" text-anchor="middle">Iteration</text>` +
-      `<line x1="${L}" x2="${W - R}" y1="${Y(1)}" y2="${Y(1)}" stroke="var(--muted)" stroke-width="1.5" stroke-dasharray="6 4"/>` +
+      `<line x1="${L}" x2="${W - R}" y1="${Y(ref)}" y2="${Y(ref)}" stroke="var(--muted)" stroke-width="1.5" stroke-dasharray="6 4"/>` +
       runs.map((x) => `<g data-run="${x.j}"><path fill="none" stroke="${x.color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>` +
         `<circle r="4" fill="${x.color}" stroke="var(--panel)" stroke-width="2"/></g>`).join("") + `</svg>`;
 
@@ -812,12 +812,12 @@ const Live = {
     P.innerHTML = `<h3 style="--c:${PALETTE[i % PALETTE.length]}"><i></i>${esc(a.name)}: reinforcement learning</h3>` +
       `<div class="seg" id="rlTests">${keys.map((k) => `<button data-k="${esc(k)}"${k === key ? ' class="on"' : ""}>${esc(tests[k].label)}</button>`).join("")}</div>` +
       `<small class="muted">Replay of the saved training${r.simulations ? ` (${r.simulations.toLocaleString("en")} simulations)` : ""}; nothing is trained now. ` +
-      `Goal: ${Object.entries(r.objective).map(([k, w]) => `${goal[k] || k} ${Math.round(w * 100)}%`).join(", ")}.</small>` +
-      `<div class="rlkey">${runs.map((x) => `<span style="--c:${x.color}"><i></i>Run ${x.j + 1}</span>`).join("")}<span><i class="dash"></i>Default cost</span><span><i class="tick"></i>Default value</span></div>` +
+      `Cost 1.0 = FreeRouteInsertion with default parameters. Goal: ${Object.entries(r.objective).map(([k, w]) => `${goal[k] || k} ${Math.round(w * 100)}%`).join(", ")}.</small>` +
+      `<div class="rlkey">${runs.map((x) => `<span style="--c:${x.color}"><i></i>Run ${x.j + 1}</span>`).join("")}<span><i class="dash"></i>Default parameters</span><span><i class="tick"></i>Default value</span></div>` +
       `<div class="rlcols"><div><h4>Cost (lower is better)</h4>${curve}</div><div><h4>Parameters being tried</h4>${tracks}</div></div>` +
       `<div class="rlplay"><button id="rlPlay"></button><input type="range" id="rlPos" min="0" max="${steps}" step="any" value="0" aria-label="Training iteration"><span id="rlIt" class="tnum muted"></span></div>` +
       `<b id="rlBest"></b>` +
-      `<div class="rlres wait" id="rlRes">${tile("Total cost", tuned.cost - 1, "against the defaults")}${change("Average wait", "wait_mean", sec)}${change("Average ride", "ride_mean", sec)}${change("Energy", "energy", (v) => Math.round(v).toLocaleString("en"))}</div>` +
+      `<div class="rlres wait" id="rlRes">${tile("Total cost", (r.test.change ? r.test.change.cost : tuned.cost / base.cost) - 1, "against the defaults")}${change("Average wait", "wait_mean", sec)}${change("Average ride", "ride_mean", sec)}${change("Energy", "energy", (v) => Math.round(v).toLocaleString("en"))}</div>` +
       `<div class="pactions"><span class="grow"></span><button id="rlBack">Back</button><button class="primary" id="rlUse" title="Restart the Postech test of this situation with these parameters">Use these parameters</button></div>`;
 
     const groups = [...P.querySelectorAll("[data-run]")].map((g) => ({ g, x: runs[+g.dataset.run], k: g.dataset.k }));

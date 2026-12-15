@@ -5,11 +5,16 @@ interface; the method and parameters are unchanged.
 
 * **LOOK:** each car keeps its direction while it has stops ahead, picks up only
   calls going its way, and reverses at the last stop.
-* **Dispatch:** a new hall call goes to the car whose forecast cost rises least
-  (waiting person-ticks + ``ride_weight`` x riding person-ticks).
+* **Dispatch:** a new hall call goes to the car whose score J rises least. J is
+  FreeRouteInsertion's score (``free_route_insertion.score``) of the car's stops
+  in LOOK order, with the same parameters alpha, beta, gamma, p and kappa::
+
+      J = alpha * sum n * (w + ETA)^p  +  beta * sum m * ETA  +  gamma * (D + kappa * S)
+
 * **Early reversal:** a car heading away from the call may turn back to fetch it
   directly (picking up only that call on the way), when that picks it up sooner
-  and is still cheapest after adding ``reversal_penalty``.
+  and is still cheapest after adding ``alpha * reversal_penalty`` (times alpha, so
+  that only the ratios of the weights matter, as in J).
 
 Differences from the plan(obs) version, all coming from the interface:
 
@@ -20,11 +25,10 @@ Differences from the plan(obs) version, all coming from the interface:
   "either way").
 * The order of stops comes from the LOOK rule below; the times come from
   ``elev.route_times``, which is exactly what the simulator will do.
-* People per call come from the hall camera (1 without cameras) and weight the
-  forecast cost. Riders' destinations are unknown until they press, so the car's
-  load is split evenly over its lit car buttons, new riders ride until the end of
-  the forecast, and a pickup reserves one place in the capacity check (counting
-  all of them makes a car look full and refuse calls).
+* People per call come from the hall camera (1 without cameras) and weight J.
+  Riders' destinations are unknown until they press, so the car's load is split
+  evenly over its lit car buttons, and a pickup reserves one place in the
+  capacity check (counting all of them makes a car look full and refuse calls).
 """
 
 from __future__ import annotations
@@ -33,6 +37,8 @@ from dataclasses import dataclass
 from typing import Dict, List, Optional, Tuple
 
 from elevsim import UP, Algorithm, Stop
+
+from .free_route_insertion import FreeRouteInsertion, score, split_load
 
 Call = Tuple[int, str]          # (floor, dir) of a hall call
 
@@ -47,12 +53,23 @@ def dir_sign(d: str) -> int:
 
 @dataclass(frozen=True)
 class Params:
-    ride_weight: float = 1.0
-    reversal_penalty: float = 60.0
+    alpha: float = 1 / 3            # the score J and its defaults are FreeRouteInsertion's
+    beta: float = 1 / 3
+    gamma: float = 1 / 3
+    p: float = 2.0
+    kappa: float = 5.0
+    reversal_penalty: float = 300.0     # added to J, times alpha
 
 
 class LookEarlyReversal(Algorithm):
     name = "LookEarlyReversal"
+    # The viewer's parameter window, the same as FreeRouteInsertion's (same score J)
+    live_params = {**FreeRouteInsertion.live_params,
+                   "reversal_penalty": {"default": Params.reversal_penalty, "min": 0, "symbol": "R",
+                                        "help": "Extra cost of turning back early, times α: larger R turns back less"}}
+    live_formula = {**FreeRouteInsertion.live_formula,
+                    "notes": FreeRouteInsertion.live_formula["notes"]
+                    + ["Stops in LOOK order; turning back early for a call adds α·R"]}
 
     def __init__(self, **params):
         self.prm = Params(**params)
@@ -93,6 +110,7 @@ class LookEarlyReversal(Algorithm):
             return
         self.dirty = False
         self.ctx = ctx
+        self.since = {(h.floor, h.dir): h.since for h in ctx.hall_calls}
         cars = ctx.elevators
 
         # A car whose forecast is impossible drops its reversal, then gives its calls back.
@@ -104,8 +122,7 @@ class LookEarlyReversal(Algorithm):
                     self.assigned[e.id] = []
 
         # New calls in press order.
-        since = {(h.floor, h.dir): h.since for h in ctx.hall_calls}
-        waiting = sorted(set(self.pending), key=lambda c: (since.get(c, ctx.time), c))
+        waiting = sorted(set(self.pending), key=lambda c: (self.since.get(c, ctx.time), c))
         self.pending = [c for c in waiting if not self.dispatch(cars, c)]
 
         cost = 0.0
@@ -134,7 +151,7 @@ class LookEarlyReversal(Algorithm):
                 continue
             turned = self.forecast(e, extra=call, target=call)
             if turned is not None and turned[1] is not None and turned[1] < normal[1]:
-                candidates.append((turned[0] - baseline[0] + prm.reversal_penalty, True, turned[1], e.id))
+                candidates.append((turned[0] - baseline[0] + prm.alpha * prm.reversal_penalty, True, turned[1], e.id))
         if not candidates:
             return False
         _, reverse, _, cid = min(candidates)     # cost, then plain LOOK, earlier pickup, lower id
@@ -157,35 +174,17 @@ class LookEarlyReversal(Algorithm):
         return here, 0
 
     def forecast(self, e, extra: Optional[Call] = None, target: Optional[Call] = "same"):
-        """(cost, pickup tick of ``extra``, stops in LOOK order) for car ``e``, or None if impossible."""
-        ctx = self.ctx
+        """(J, pickup tick of ``extra``, stops in LOOK order) for car ``e``, or None if impossible."""
         calls = list(self.assigned[e.id]) + ([extra] if extra else [])
         target = self.reversal[e.id] if target == "same" else target
         stops = self.look_stops(e, calls, target)
         if stops is None:
             return None
-        times = e.route_times(stops)
-        drops = split_load(e)
-        now = ctx.time
-        end = times[-1].arrive if times else now
-        wait = ride = 0.0
         pickup = None
-        done = set()
-        for s, t in zip(stops, times):
-            if s.dir is not None and (s.floor, s.dir) not in done:
-                done.add((s.floor, s.dir))
-                n = self.people((s.floor, s.dir))
-                wait += n * (t.arrive - now)
-                ride += n * (end - t.arrive)        # destination unknown until they board
-                if (s.floor, s.dir) == extra:
-                    pickup = t.arrive
-            if s.floor in drops:
-                ride += drops.pop(s.floor) * (t.arrive - now)
-        return wait + self.prm.ride_weight * ride, pickup, stops
-
-    def people(self, call: Call) -> int:
-        """People waiting for ``call`` (hall camera), 1 without cameras."""
-        return self.ctx.waiting(*call) or 1
+        if extra:
+            i = stops.index(Stop(*extra))
+            pickup = e.route_times(stops[:i + 1])[-1].arrive
+        return score(self.ctx, e, stops, self.prm, self.since, split_load(e))[0], pickup, stops
 
     def look_stops(self, e, calls: List[Call], target: Optional[Call]) -> Optional[List[Stop]]:
         """Stops in the order a LOOK car serves them (Junho's movement rule), or None if impossible."""
@@ -246,9 +245,3 @@ class LookEarlyReversal(Algorithm):
             floor += travel
         return out
 
-
-def split_load(e) -> Dict[int, int]:
-    """The car's load spread over its lit car buttons (the simulator does not say who goes where)."""
-    floors = sorted(e.car_calls)
-    k = len(floors)
-    return {f: max(e.load // k + (1 if j < e.load % k else 0), 1) for j, f in enumerate(floors)}
